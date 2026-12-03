@@ -14,7 +14,7 @@
 import { revalidatePath } from "next/cache";
 
 import { requireStaff } from "@/lib/auth";
-import { fail, ok, type ActionResult } from "@/lib/actions/result";
+import { echecEcriture, fail, ok, type ActionResult } from "@/lib/actions/result";
 import { createClient } from "@/lib/supabase/server";
 import { contratOccupeOuReserve } from "@/lib/suivi/contrat";
 import { dernierJour, isPeriode, periodeCourante, premierJour } from "@/lib/suivi/period";
@@ -80,7 +80,7 @@ export async function modifieBox(boxId: string, saisie: SaisieBox): Promise<Acti
   if (erreurTarif) return fail(erreurTarif);
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("sr_box")
     .update({
       numero,
@@ -88,11 +88,16 @@ export async function modifieBox(boxId: string, saisie: SaisieBox): Promise<Acti
       surface_m2: saisie.surface_m2,
       tarif_indicatif_eur: saisie.tarif_indicatif_eur,
     })
-    .eq("id", boxId);
+    .eq("id", boxId)
+    .select("id");
 
   if (error) {
     if (error.code === "23505") return fail(`Le box ${numero} existe déjà dans ${batiment}.`);
     return fail(error.message);
+  }
+  // Une écriture refusée par RLS ne lève rien : elle ne touche aucune ligne.
+  if (!data || data.length === 0) {
+    return fail("Box introuvable, ou modification non autorisée.");
   }
 
   rafraichit();
@@ -152,8 +157,11 @@ export async function supprimeBox(boxId: string): Promise<ActionResult> {
     return fail("Ce box est rattaché à un locataire — détachez-le d'abord.");
   }
 
-  const { error } = await supabase.from("sr_box").delete().eq("id", boxId);
-  if (error) return fail(error.message);
+  const echec = echecEcriture(
+    await supabase.from("sr_box").delete().eq("id", boxId).select("id"),
+    "Box introuvable, ou modification non autorisée."
+  );
+  if (echec) return echec;
 
   rafraichit();
   return ok;
@@ -175,12 +183,14 @@ export async function modifiePeriodicite(
   if (refus) return refus;
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const echec = echecEcriture(
+    await supabase
     .from("sr_contrats")
     .update({ periodicite, updated_at: new Date().toISOString() })
-    .eq("id", contratId);
-
-  if (error) return fail(error.message);
+    .eq("id", contratId).select("id"),
+    "Contrat introuvable, ou modification non autorisée."
+  );
+  if (echec) return echec;
 
   rafraichit();
   return ok;
@@ -204,12 +214,14 @@ export async function programmeSortie(
   if (!isPeriode(periodeFin)) return fail(`Période invalide : ${periodeFin}`);
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const echec = echecEcriture(
+    await supabase
     .from("sr_contrats")
     .update({ date_fin: dernierJour(periodeFin), updated_at: new Date().toISOString() })
-    .eq("id", contratId);
-
-  if (error) return fail(error.message);
+    .eq("id", contratId).select("id"),
+    "Contrat introuvable, ou modification non autorisée."
+  );
+  if (echec) return echec;
 
   rafraichit();
   return ok;
@@ -221,12 +233,14 @@ export async function annuleSortie(contratId: string): Promise<ActionResult> {
   if (refus) return refus;
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const echec = echecEcriture(
+    await supabase
     .from("sr_contrats")
     .update({ date_fin: null, updated_at: new Date().toISOString() })
-    .eq("id", contratId);
-
-  if (error) return fail(error.message);
+    .eq("id", contratId).select("id"),
+    "Contrat introuvable, ou modification non autorisée."
+  );
+  if (echec) return echec;
 
   rafraichit();
   return ok;
@@ -257,12 +271,14 @@ export async function modifieLoyerContrat(
   }
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const echec = echecEcriture(
+    await supabase
     .from("sr_contrats")
     .update({ loyer_mensuel_eur: montant, updated_at: new Date().toISOString() })
-    .eq("id", contratId);
-
-  if (error) return fail(error.message);
+    .eq("id", contratId).select("id"),
+    "Contrat introuvable, ou modification non autorisée."
+  );
+  if (echec) return echec;
 
   rafraichit();
   return ok;
@@ -282,8 +298,11 @@ export async function declareBoxLibre(boxId: string, libre: boolean): Promise<Ac
   if (refus) return refus;
 
   const supabase = await createClient();
-  const { error } = await supabase.from("sr_box").update({ libre }).eq("id", boxId);
-  if (error) return fail(error.message);
+  const echec = echecEcriture(
+    await supabase.from("sr_box").update({ libre }).eq("id", boxId).select("id"),
+    "Box introuvable, ou modification non autorisée."
+  );
+  if (echec) return echec;
 
   rafraichit();
   return ok;
@@ -358,16 +377,18 @@ export async function modifieDatesContrat(
     }
   }
 
-  const { error } = await supabase
+  const echec = echecEcriture(
+    await supabase
     .from("sr_contrats")
     .update({
       date_debut: dates.dateDebut,
       date_fin: dates.dateFin,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", contratId);
-
-  if (error) return fail(error.message);
+    .eq("id", contratId).select("id"),
+    "Contrat introuvable, ou modification non autorisée."
+  );
+  if (echec) return echec;
 
   rafraichit();
   return ok;

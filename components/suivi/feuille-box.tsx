@@ -9,11 +9,17 @@ import { BlocLocataireBox } from "@/components/suivi/bloc-locataire-box";
 import { FeuilleModale } from "@/components/suivi/feuille-modale";
 import { vibre } from "@/components/suivi/bouton-encaissement";
 import { Button } from "@/components/ui/button";
-import { creeBox, declareBoxLibre, modifieBox, supprimeBox } from "@/lib/actions/suivi-box";
+import {
+  creeBox,
+  declareBoxLibre,
+  modifieBox,
+  programmeSortie,
+  supprimeBox,
+} from "@/lib/actions/suivi-box";
 import { formatDate } from "@/lib/format";
 import { BlocAffectation } from "@/components/suivi/bloc-affectation";
 import { detacheBoxDuContrat } from "@/lib/actions/suivi";
-import { clotureContrat } from "@/lib/actions/suivi-contrats";
+
 import type { BoxListe, CandidatAffectation } from "@/lib/suivi/types";
 import { ChevronDown } from "lucide-react";
 
@@ -462,7 +468,7 @@ export function FeuilleBox({
                   disabled={enCours || !/^\d{4}-\d{2}$/.test(moisSortie)}
                   onClick={() => {
                     demarreTransition(async () => {
-                      const resultat = await clotureContrat(box.contrat_id!, moisSortie);
+                      const resultat = await programmeSortie(box.contrat_id!, moisSortie);
                       if (!resultat.success) {
                         vibre(60);
                         toast.error(resultat.error ?? "Clôture impossible.");

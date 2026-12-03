@@ -19,8 +19,13 @@ import {
   enregistreDetailReglement,
   sauvegardeObservations,
 } from "@/lib/actions/suivi";
-import { modifieDatesContrat, modifieLoyerContrat } from "@/lib/actions/suivi-box";
-import { clotureContrat, rouvreContrat } from "@/lib/actions/suivi-contrats";
+import {
+  annuleSortie,
+  modifieDatesContrat,
+  modifieLoyerContrat,
+  programmeSortie,
+} from "@/lib/actions/suivi-box";
+
 import { libelleAnciennete } from "@/lib/suivi/anciennete";
 import {
   dateDuJour,
@@ -139,7 +144,7 @@ export function FicheLocataireVue({
 
   const clos = (contratId: string) => {
     demarreTransition(async () => {
-      const resultat = await clotureContrat(contratId, moisCloture);
+      const resultat = await programmeSortie(contratId, moisCloture);
       if (!resultat.success) {
         vibre(60);
         toast.error(resultat.error ?? "Clôture impossible.");
@@ -154,7 +159,7 @@ export function FicheLocataireVue({
 
   const rouvre = (contratId: string) => {
     demarreTransition(async () => {
-      const resultat = await rouvreContrat(contratId);
+      const resultat = await annuleSortie(contratId);
       if (!resultat.success) {
         vibre(60);
         toast.error(resultat.error ?? "Réouverture impossible.");

@@ -9,7 +9,7 @@
 import { revalidatePath } from "next/cache";
 
 import { requireStaff } from "@/lib/auth";
-import { fail, ok, type ActionResult } from "@/lib/actions/result";
+import { echecEcriture, fail, ok, type ActionResult } from "@/lib/actions/result";
 import { createClient } from "@/lib/supabase/server";
 import { CATEGORIES_CHARGE } from "@/lib/suivi/charges";
 import { isPeriode } from "@/lib/suivi/period";
@@ -93,8 +93,11 @@ export async function creeCharge(saisie: SaisieCharge): Promise<ActionResult> {
   if (refus) return refus;
 
   const supabase = await createClient();
-  const { error } = await supabase.from("sr_charges").insert(versLigne(saisie));
-  if (error) return fail(error.message);
+  const echec = echecEcriture(
+    await supabase.from("sr_charges").insert(versLigne(saisie)).select("id"),
+    "Charge introuvable, ou modification non autorisée."
+  );
+  if (echec) return echec;
 
   rafraichit();
   return ok;
@@ -111,12 +114,14 @@ export async function modifieCharge(
   if (refus) return refus;
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const echec = echecEcriture(
+    await supabase
     .from("sr_charges")
     .update({ ...versLigne(saisie), updated_at: new Date().toISOString() })
-    .eq("id", chargeId);
-
-  if (error) return fail(error.message);
+    .eq("id", chargeId).select("id"),
+    "Charge introuvable, ou modification non autorisée."
+  );
+  if (echec) return echec;
 
   rafraichit();
   return ok;
@@ -135,8 +140,11 @@ export async function supprimeCharge(chargeId: string): Promise<ActionResult> {
   if (refus) return refus;
 
   const supabase = await createClient();
-  const { error } = await supabase.from("sr_charges").delete().eq("id", chargeId);
-  if (error) return fail(error.message);
+  const echec = echecEcriture(
+    await supabase.from("sr_charges").delete().eq("id", chargeId).select("id"),
+    "Charge introuvable, ou modification non autorisée."
+  );
+  if (echec) return echec;
 
   rafraichit();
   return ok;

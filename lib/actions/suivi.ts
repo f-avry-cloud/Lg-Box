@@ -11,7 +11,7 @@ import { revalidatePath } from "next/cache";
 
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { fail, ok, type ActionResult } from "@/lib/actions/result";
+import { echecEcriture, fail, ok, type ActionResult } from "@/lib/actions/result";
 import { contratOccupeOuReserve } from "@/lib/suivi/contrat";
 import { isPeriode, periodeCourante, premierJour } from "@/lib/suivi/period";
 import {
@@ -202,12 +202,14 @@ export async function rattacheBoxAuContrat(
       modification.date_debut = premierJour(periodeEffet);
     }
 
-    const { error } = await supabase
+    const echec = echecEcriture(
+      await supabase
       .from("sr_contrats")
       .update(modification)
-      .eq("id", contratId);
-
-    if (error) return fail(error.message);
+      .eq("id", contratId).select("id"),
+      "Contrat introuvable, ou modification non autorisée."
+    );
+    if (echec) return echec;
 
     revalidatePath("/suivi");
     revalidatePath("/suivi/box");
@@ -226,12 +228,14 @@ export async function detacheBoxDuContrat(contratId: string): Promise<ActionResu
   try {
 
     const supabase = await createClient();
-    const { error } = await supabase
+    const echec = echecEcriture(
+      await supabase
       .from("sr_contrats")
       .update({ box_id: null, updated_at: new Date().toISOString() })
-      .eq("id", contratId);
-
-    if (error) return fail(error.message);
+      .eq("id", contratId).select("id"),
+      "Contrat introuvable, ou modification non autorisée."
+    );
+    if (echec) return echec;
 
     revalidatePath("/suivi");
     return ok;
@@ -297,30 +301,40 @@ export async function ajouteBoxAuLocataire(saisie: {
       return fail("Ce box est déjà rattaché à un autre locataire.");
     }
 
-    const { error } = await supabase.from("sr_contrats").insert({
+    const echec = echecEcriture(
+      await supabase.from("sr_contrats").insert({
       locataire_id: saisie.locataireId,
       box_id: saisie.boxId,
       loyer_mensuel_eur: loyer,
       date_debut: premierJour(saisie.periodeEffet),
       date_fin: null,
-    });
-
-    if (error) return fail(error.message);
+    }).select("id"),
+      "Contrat introuvable, ou modification non autorisée."
+    );
+    if (echec) return echec;
 
     // La répartition ne s'applique qu'après la création : si celle-ci échoue,
     // le contrat d'origine garde son loyer et rien n'est perdu.
     if (saisie.source) {
-      const { error: erreurSource } = await supabase
+      const { data: ajuste, error: erreurSource } = await supabase
         .from("sr_contrats")
         .update({
           loyer_mensuel_eur: Math.round(Number(saisie.source.loyerNouveau)),
           updated_at: new Date().toISOString(),
         })
-        .eq("id", saisie.source.contratId);
+        .eq("id", saisie.source.contratId)
+        .select("id");
 
       if (erreurSource) {
         return fail(
           `Le second box a été créé, mais le loyer d'origine n'a pas pu être ajusté : ${erreurSource.message}`
+        );
+      }
+      // Silencieusement sans effet, la répartition laisserait le locataire
+      // payer deux fois le montant global : on le dit plutôt que de le taire.
+      if (!ajuste || ajuste.length === 0) {
+        return fail(
+          "Le second box a été créé, mais le loyer d'origine n'a pas pu être ajusté : contrat introuvable."
         );
       }
     }

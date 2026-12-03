@@ -10,7 +10,7 @@
 import { revalidatePath } from "next/cache";
 
 import { requireStaff } from "@/lib/auth";
-import { fail, ok, type ActionResult } from "@/lib/actions/result";
+import { echecEcriture, fail, ok, type ActionResult } from "@/lib/actions/result";
 import { createClient } from "@/lib/supabase/server";
 import { estModeDemo } from "@/lib/suivi/repository";
 
@@ -45,7 +45,8 @@ export async function ajouteEnListeAttente(saisie: SaisieAttente): Promise<Actio
   await requireStaff();
 
   const supabase = await createClient();
-  const { error } = await supabase.from("reservation_requests").insert({
+  const echec = echecEcriture(
+    await supabase.from("reservation_requests").insert({
     nom,
     email: saisie.email.trim() || null,
     telephone: saisie.telephone.trim() || null,
@@ -53,9 +54,10 @@ export async function ajouteEnListeAttente(saisie: SaisieAttente): Promise<Actio
     message: saisie.note.trim() || null,
     statut: "liste_attente",
     origine: "manuelle",
-  });
-
-  if (error) return fail(error.message);
+  }).select("id"),
+    "Demande introuvable, ou modification non autorisée."
+  );
+  if (echec) return echec;
 
   revalidatePath("/suivi/demandes");
   revalidatePath("/suivi/tableau-de-bord");
@@ -80,7 +82,8 @@ export async function modifieDemande(
   await requireStaff();
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const echec = echecEcriture(
+    await supabase
     .from("reservation_requests")
     .update({
       nom,
@@ -89,9 +92,10 @@ export async function modifieDemande(
       taille_souhaitee: saisie.tailleSouhaitee.trim() || null,
       message: saisie.note.trim() || null,
     })
-    .eq("id", demandeId);
-
-  if (error) return fail(error.message);
+    .eq("id", demandeId).select("id"),
+    "Demande introuvable, ou modification non autorisée."
+  );
+  if (echec) return echec;
 
   revalidatePath("/suivi/demandes");
   revalidatePath("/admin/reservations");

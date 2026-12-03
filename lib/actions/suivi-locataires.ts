@@ -10,7 +10,7 @@
 import { revalidatePath } from "next/cache";
 
 import { requireStaff } from "@/lib/auth";
-import { fail, ok, type ActionResult } from "@/lib/actions/result";
+import { echecEcriture, fail, ok, type ActionResult } from "@/lib/actions/result";
 import { createClient } from "@/lib/supabase/server";
 import { isPeriode, premierJour } from "@/lib/suivi/period";
 import { estModeDemo } from "@/lib/suivi/repository";
@@ -70,7 +70,8 @@ export async function modifieLocataire(
   if (refus) return refus;
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const echec = echecEcriture(
+    await supabase
     .from("sr_locataires")
     .update({
       nom: saisie.nom.trim(),
@@ -79,9 +80,10 @@ export async function modifieLocataire(
       email: saisie.email?.trim() || null,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", locataireId);
-
-  if (error) return fail(error.message);
+    .eq("id", locataireId).select("id"),
+    "Locataire introuvable, ou modification non autorisée."
+  );
+  if (echec) return echec;
 
   rafraichit(locataireId);
   return ok;
@@ -104,15 +106,17 @@ export async function creeLocataire(saisie: SaisieLocataire): Promise<ActionResu
   if (refus) return refus;
 
   const supabase = await createClient();
-  const { error } = await supabase.from("sr_locataires").insert({
+  const echec = echecEcriture(
+    await supabase.from("sr_locataires").insert({
     nom: saisie.nom.trim(),
     societe: saisie.societe?.trim() || null,
     telephone: saisie.telephone?.trim() || null,
     email: saisie.email?.trim() || null,
     actif: true,
-  });
-
-  if (error) return fail(error.message);
+  }).select("id"),
+    "Locataire introuvable, ou modification non autorisée."
+  );
+  if (echec) return echec;
 
   rafraichit();
   return ok;
@@ -146,16 +150,18 @@ export async function creeContratSansBox(saisie: {
   await requireStaff();
 
   const supabase = await createClient();
-  const { error } = await supabase.from("sr_contrats").insert({
+  const echec = echecEcriture(
+    await supabase.from("sr_contrats").insert({
     locataire_id: saisie.locataireId,
     box_id: null,
     loyer_mensuel_eur: loyer,
     date_debut: premierJour(saisie.periodeEffet),
     date_fin: null,
     remarque: "Box à identifier",
-  });
-
-  if (error) return fail(error.message);
+  }).select("id"),
+    "Contrat introuvable, ou modification non autorisée."
+  );
+  if (echec) return echec;
 
   rafraichit(saisie.locataireId);
   revalidatePath("/suivi/tableau-de-bord");

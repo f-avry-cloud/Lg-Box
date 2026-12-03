@@ -18,7 +18,7 @@
 import { revalidatePath } from "next/cache";
 
 import { requireStaff } from "@/lib/auth";
-import { fail, ok, type ActionResult } from "@/lib/actions/result";
+import { echecEcriture, fail, ok, type ActionResult } from "@/lib/actions/result";
 import { FROM_EMAIL, getResend } from "@/lib/email/resend";
 import { createClient } from "@/lib/supabase/server";
 import { isPeriode } from "@/lib/suivi/period";
@@ -75,7 +75,8 @@ export async function sauvegardeParametresMail(
     if (!saisie.corps.trim()) return fail("Le corps du message ne peut pas être vide.");
 
     const supabase = await createClient();
-    const { error } = await supabase
+    const echec = echecEcriture(
+      await supabase
       .from("sr_mail_parametres")
       .update({
         expediteur_nom: saisie.expediteur_nom.trim(),
@@ -86,9 +87,10 @@ export async function sauvegardeParametresMail(
         corps: saisie.corps,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", true);
-
-    if (error) return fail(error.message);
+      .eq("id", true).select("id"),
+      "Paramètres introuvables, ou modification non autorisée."
+    );
+    if (echec) return echec;
 
     revalidatePath("/suivi/tableau-de-bord");
     return ok;
