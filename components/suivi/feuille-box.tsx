@@ -13,6 +13,7 @@ import { creeBox, declareBoxLibre, modifieBox, supprimeBox } from "@/lib/actions
 import { formatDate } from "@/lib/format";
 import { BlocAffectation } from "@/components/suivi/bloc-affectation";
 import { detacheBoxDuContrat } from "@/lib/actions/suivi";
+import { clotureContrat } from "@/lib/actions/suivi-contrats";
 import type { BoxListe, CandidatAffectation } from "@/lib/suivi/types";
 import { ChevronDown } from "lucide-react";
 
@@ -44,6 +45,9 @@ export function FeuilleBox({
   const [numero, setNumero] = useState("");
   const [surface, setSurface] = useState("");
   const [tarif, setTarif] = useState("");
+  // Sortie d'un locataire : le mois choisi est le dernier dû.
+  const [sortieEnCours, setSortieEnCours] = useState(false);
+  const [moisSortie, setMoisSortie] = useState(() => new Date().toISOString().slice(0, 7));
   const [batiment, setBatiment] = useState("");
   const [nouveauBatiment, setNouveauBatiment] = useState(false);
   const [initialisePour, setInitialisePour] = useState<string | null>(null);
@@ -372,30 +376,111 @@ export function FeuilleBox({
         <BlocAffectation box={box} candidats={candidats} onFermer={onFermer} />
       )}
 
-      {!creation && box?.locataire && !box.detail && (
-        <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-border bg-secondary/40 p-3">
-          <span className="min-w-0 flex-1 truncate t-corps font-bold">{box.locataire}</span>
-          <button
-            type="button"
-            disabled={enCours}
-            onClick={() => {
-              demarreTransition(async () => {
-                const resultat = await detacheBoxDuContrat(box.contrat_id!);
-                if (!resultat.success) {
-                  vibre(60);
-                  toast.error(resultat.error ?? "Détachement impossible.");
-                  return;
-                }
-                vibre();
-                toast.success("Locataire détaché.");
-                onFermer();
-                router.refresh();
-              });
-            }}
-            className="suivi-tap min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold text-destructive active:bg-secondary"
-          >
-            Détacher
-          </button>
+      {/*
+        Deux intentions, deux boutons — et c'est tout le sujet.
+
+        « Détacher » ne disait pas laquelle on servait. Quand un locataire
+        rendait l'un de ses deux box, c'était le seul geste offert : le box
+        partait, le contrat restait, et son loyer continuait d'être réclamé à
+        quelqu'un qui n'occupait plus rien. L'erreur d'affectation et le départ
+        n'ont pourtant rien en commun.
+      */}
+      {!creation && box?.locataire && (
+        <div className="mb-4 rounded-xl border border-border bg-secondary/40 p-3">
+          <p className="t-corps truncate font-bold">{box.locataire}</p>
+          <p className="t-meta mt-0.5">
+            {box.detail?.loyer_mensuel_eur != null
+              ? `${box.detail.loyer_mensuel_eur.toLocaleString("fr-FR")} € par mois`
+              : "Locataire rattaché à ce box"}
+          </p>
+
+          <div className="mt-3 flex flex-col gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-12 w-full t-corps"
+              disabled={enCours}
+              onClick={() => setSortieEnCours(true)}
+            >
+              Le locataire quitte ce box
+            </Button>
+
+            <button
+              type="button"
+              disabled={enCours}
+              onClick={() => {
+                demarreTransition(async () => {
+                  const resultat = await detacheBoxDuContrat(box.contrat_id!);
+                  if (!resultat.success) {
+                    vibre(60);
+                    toast.error(resultat.error ?? "Détachement impossible.");
+                    return;
+                  }
+                  vibre();
+                  toast.success("Box détaché. Le contrat cherche sa case.");
+                  onFermer();
+                  router.refresh();
+                });
+              }}
+              className="suivi-tap min-h-11 w-full rounded-lg px-3 text-sm font-medium text-[var(--suivi-gris)] active:bg-secondary"
+            >
+              Erreur d&apos;affectation — détacher sans clore
+            </button>
+          </div>
+
+          {/* La sortie se pose à la fin d'un mois : tout mois commencé est dû,
+              et clore au 15 laisserait croire le contraire. */}
+          {sortieEnCours && (
+            <div className="mt-3 rounded-xl border border-border bg-background p-3">
+              <label htmlFor="mois-sortie" className="t-etiquette mb-1 block">
+                Dernier mois dû
+              </label>
+              <input
+                id="mois-sortie"
+                type="month"
+                value={moisSortie}
+                onChange={(e) => setMoisSortie(e.target.value)}
+                className="mb-2 h-14 w-full rounded-xl border border-input bg-background px-4 text-lg tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+              <p className="t-meta mb-2">
+                Le contrat s&apos;arrête à la fin de ce mois et cesse de réclamer un loyer.
+                Ses règlements passés sont conservés.
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-12 flex-1"
+                  disabled={enCours}
+                  onClick={() => setSortieEnCours(false)}
+                >
+                  Annuler
+                </Button>
+                <Button
+                  type="button"
+                  className="h-12 flex-1"
+                  disabled={enCours || !/^\d{4}-\d{2}$/.test(moisSortie)}
+                  onClick={() => {
+                    demarreTransition(async () => {
+                      const resultat = await clotureContrat(box.contrat_id!, moisSortie);
+                      if (!resultat.success) {
+                        vibre(60);
+                        toast.error(resultat.error ?? "Clôture impossible.");
+                        return;
+                      }
+                      vibre();
+                      toast.success("Contrat clos. Le box se libère au mois suivant.");
+                      setSortieEnCours(false);
+                      onFermer();
+                      router.refresh();
+                    });
+                  }}
+                >
+                  Clôturer
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

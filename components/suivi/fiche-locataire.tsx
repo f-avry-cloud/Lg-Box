@@ -20,6 +20,7 @@ import {
   sauvegardeObservations,
 } from "@/lib/actions/suivi";
 import { modifieDatesContrat, modifieLoyerContrat } from "@/lib/actions/suivi-box";
+import { clotureContrat, rouvreContrat } from "@/lib/actions/suivi-contrats";
 import { libelleAnciennete } from "@/lib/suivi/anciennete";
 import {
   dateDuJour,
@@ -94,6 +95,8 @@ export function FicheLocataireVue({
   // Les dates du bail : jusqu'ici invisibles depuis le téléphone, alors que
   // c'est sur place qu'on apprend une entrée au 13 ou un départ annoncé.
   const [datesEnEdition, setDatesEnEdition] = useState<string | null>(null);
+  const [contratAClore, setContratAClore] = useState<string | null>(null);
+  const [moisCloture, setMoisCloture] = useState("");
   const [saisieDebut, setSaisieDebut] = useState("");
   const [saisieFin, setSaisieFin] = useState("");
   const [saisieLoyer, setSaisieLoyer] = useState("");
@@ -130,6 +133,35 @@ export function FicheLocataireVue({
       vibre();
       toast.success(`Loyer porté à ${Math.round(montant)} €.`);
       setLoyerEnEdition(null);
+      router.refresh();
+    });
+  };
+
+  const clos = (contratId: string) => {
+    demarreTransition(async () => {
+      const resultat = await clotureContrat(contratId, moisCloture);
+      if (!resultat.success) {
+        vibre(60);
+        toast.error(resultat.error ?? "Clôture impossible.");
+        return;
+      }
+      vibre();
+      toast.success("Contrat clos.");
+      setContratAClore(null);
+      router.refresh();
+    });
+  };
+
+  const rouvre = (contratId: string) => {
+    demarreTransition(async () => {
+      const resultat = await rouvreContrat(contratId);
+      if (!resultat.success) {
+        vibre(60);
+        toast.error(resultat.error ?? "Réouverture impossible.");
+        return;
+      }
+      vibre();
+      toast.success("Contrat rouvert.");
       router.refresh();
     });
   };
@@ -511,6 +543,71 @@ export function FicheLocataireVue({
                   >
                     Rattacher un box
                   </Button>
+                )}
+
+                {/* Fin de vie du contrat. Clore et supprimer ne disent pas la
+                    même chose : l'un enregistre un départ, l'autre efface une
+                    saisie qui n'aurait pas dû exister. Un contrat qui a
+                    encaissé de l'argent ne relève jamais du second. */}
+                {contrat.date_fin === null ? (
+                  <button
+                    type="button"
+                    disabled={enCours}
+                    onClick={() => {
+                      setContratAClore(contrat.id);
+                      setMoisCloture(periode);
+                    }}
+                    className="suivi-tap mt-2 min-h-11 w-full rounded-lg text-sm font-medium text-[var(--suivi-gris)] active:bg-secondary"
+                  >
+                    Clôturer ce contrat
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={enCours}
+                    onClick={() => rouvre(contrat.id)}
+                    className="suivi-tap mt-2 min-h-11 w-full rounded-lg text-sm font-medium text-[var(--primary)] active:bg-secondary"
+                  >
+                    Rouvrir ce contrat
+                  </button>
+                )}
+
+                {contratAClore === contrat.id && (
+                  <div className="mt-2 rounded-xl border border-border bg-secondary/30 p-3">
+                    <label htmlFor={`cloture-${contrat.id}`} className="t-etiquette mb-1 block">
+                      Dernier mois dû
+                    </label>
+                    <input
+                      id={`cloture-${contrat.id}`}
+                      type="month"
+                      value={moisCloture}
+                      onChange={(e) => setMoisCloture(e.target.value)}
+                      className="mb-2 h-14 w-full rounded-xl border border-input bg-background px-4 text-lg tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                    <p className="t-meta mb-2">
+                      Le contrat cesse de réclamer un loyer après ce mois. Ses règlements
+                      passés sont conservés.
+                    </p>
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-12 flex-1"
+                        disabled={enCours}
+                        onClick={() => setContratAClore(null)}
+                      >
+                        Annuler
+                      </Button>
+                      <Button
+                        type="button"
+                        className="h-12 flex-1"
+                        disabled={enCours || !/^\d{4}-\d{2}$/.test(moisCloture)}
+                        onClick={() => clos(contrat.id)}
+                      >
+                        Clôturer
+                      </Button>
+                    </div>
+                  </div>
                 )}
               </div>
             );
