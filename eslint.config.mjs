@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Projet Next.js autonome.
+    "mcp-mail/**",
   ]),
 ]);
 
