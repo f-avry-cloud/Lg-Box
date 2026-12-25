@@ -281,6 +281,17 @@ function sansBcc(source: Buffer): Buffer {
 
 const normaliser = (liste: string[]) => [...new Set(liste.map((x) => x.trim().toLowerCase()))].sort();
 
+const connexionSmtp = () =>
+  nodemailer.createTransport({
+    host: HOTE,
+    port: 465,
+    secure: true,
+    auth: identifiants(),
+    connectionTimeout: 15_000,
+    greetingTimeout: 15_000,
+    socketTimeout: 30_000,
+  });
+
 export function envoyerBrouillon(uid: number, destinataires: string[], objet: string) {
   return avecImap(async (client) => {
     const brouillons = await dossierSpecial(client, "\\Drafts");
@@ -314,15 +325,7 @@ export function envoyerBrouillon(uid: number, destinataires: string[], objet: st
     if (deja.length) throw new ErreurMail("Ce brouillon a déjà été envoyé.");
 
     const auth = identifiants();
-    const smtp = nodemailer.createTransport({
-      host: HOTE,
-      port: 465,
-      secure: true,
-      auth,
-      connectionTimeout: 15_000,
-      greetingTimeout: 15_000,
-      socketTimeout: 30_000,
-    });
+    const smtp = connexionSmtp();
     let refuses: string[];
     try {
       const envoi = await smtp.sendMail({ envelope: { from: auth.user, to: reels }, raw: sansBcc(m.source) });
@@ -347,4 +350,63 @@ export function envoyerBrouillon(uid: number, destinataires: string[], objet: st
         : "Mail envoyé, mais sa copie dans Envoyés a échoué : NE PAS renvoyer ce brouillon.",
     };
   });
+}
+
+export interface Envoi {
+  /** Identifiant stable du message : un même envoi ne part jamais deux fois. */
+  messageId: string;
+  a: string[];
+  objet: string;
+  texte: string;
+  piece: { nom: string; contenu: Buffer };
+}
+
+export type Issue = { statut: "envoyee" | "a_envoyer" | "a_verifier" | "essai_ok"; detail?: string };
+
+/**
+ * Envoie un mail préparé par LG BOX. « a_envoyer » : rien n'est parti, on peut
+ * recommencer ; « a_verifier » : on ne sait pas, ou seulement en partie.
+ */
+export async function envoyerDirect(e: Envoi, essai: boolean): Promise<Issue> {
+  let tente = false;
+  try {
+    return await avecImap(async (client): Promise<Issue> => {
+      const envoyes = await dossierSpecial(client, "\\Sent");
+      if (!envoyes) throw new ErreurMail("Dossier Envoyés introuvable.");
+      const deja = await dansDossier(client, envoyes, () =>
+        client.search({ header: { "message-id": e.messageId } }, { uid: true }),
+      );
+      if (!deja) throw new ErreurMail("Vérification du dossier Envoyés impossible.");
+      if (deja.length) return { statut: "envoyee", detail: "Déjà présente dans Envoyés" };
+
+      const auth = identifiants();
+      const { message } = await nodemailer
+        .createTransport({ streamTransport: true, buffer: true, newline: "windows" })
+        .sendMail({
+          from: { name: "LG BOX", address: auth.user },
+          to: e.a,
+          subject: e.objet,
+          text: e.texte,
+          messageId: e.messageId,
+          attachments: [{ filename: e.piece.nom, content: e.piece.contenu, contentType: "application/pdf" }],
+        });
+      const smtp = connexionSmtp();
+      try {
+        await smtp.verify().catch(() => {
+          throw new ErreurMail("Serveur d'envoi injoignable.");
+        });
+        if (essai) return { statut: "essai_ok", detail: `${e.objet} — ${e.piece.nom} — ${e.piece.contenu.length} octets` };
+        tente = true;
+        const { rejected } = await smtp.sendMail({ envelope: { from: auth.user, to: e.a }, raw: message as Buffer });
+        const copie = await client.append(envoyes, message as Buffer, ["\\Seen"]).catch(() => false as const);
+        if (rejected.length) return { statut: "a_verifier", detail: `${rejected.length} destinataire(s) refusé(s)` };
+        return { statut: "envoyee", detail: copie ? undefined : "Copie dans Envoyés non faite" };
+      } finally {
+        smtp.close();
+      }
+    });
+  } catch (err) {
+    if (tente) return { statut: "a_verifier", detail: "Envoi non confirmé par le serveur" };
+    return { statut: "a_envoyer", detail: err instanceof ErreurMail ? err.message : "Erreur avant l'envoi" };
+  }
 }
