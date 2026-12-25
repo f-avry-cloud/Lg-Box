@@ -31,7 +31,32 @@ export type EtatBanque = {
   statut: string;
   derniere_synchro: string | null;
   valide_jusqu: string | null;
+  soldes?: Array<{ type: string | null; montant: number; date: string | null }> | null;
+  /** L'échéance du prêt est déjà débitée ce mois-ci. */
+  pret_passe?: boolean;
 };
+
+export type Tresorerie = { apresPret: number; mois: number };
+
+/**
+ * Ce qu'il restera une fois le mois payé, et combien de mois de charges cela
+ * couvre. La prévision de fin de mois de la banque compte les achats par carte
+ * à venir ; l'échéance du prêt s'y ajoute tant qu'elle n'est pas passée.
+ */
+export function tresorerie(etat: EtatBanque | null, echeance: number, charges: number): Tresorerie | null {
+  const solde = (type: string) => etat?.soldes?.find((s) => s.type === type)?.montant;
+  const comptable = solde("CLBD") ?? solde("XPCD");
+  const prevu = solde("OTHR") ?? comptable;
+  if (prevu === undefined || !Number.isFinite(prevu)) return null;
+  const dejaComptee =
+    etat?.pret_passe === true ||
+    (echeance > 0 && comptable !== undefined && comptable - prevu >= echeance);
+  const apresPret = prevu - (dejaComptee ? 0 : echeance);
+  return { apresPret, mois: charges > 0 ? apresPret / charges : 0 };
+}
+
+/** Deux mois de charges : en dessous, la réserve est à reconstituer. */
+export const MOIS_DE_RESERVE = 2;
 
 export const CATEGORIES_DEPENSE = [
   "Équipement et entretien",

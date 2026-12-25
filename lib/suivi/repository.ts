@@ -1523,7 +1523,10 @@ export async function loyersDuMois(): Promise<LoyersDuMois> {
 /** État de la liaison. Null tant qu'elle n'existe pas. */
 export async function etatBanque(): Promise<EtatBanque | null> {
   if (estModeDemo()) {
-    return { statut: "active", derniere_synchro: new Date().toISOString(), valide_jusqu: null };
+    return {
+      statut: "active", derniere_synchro: new Date().toISOString(), valide_jusqu: null, pret_passe: false,
+      soldes: [{ type: "CLBD", montant: 21000, date: null }, { type: "OTHR", montant: 20400, date: null }],
+    };
   }
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("sr_banque_etat");

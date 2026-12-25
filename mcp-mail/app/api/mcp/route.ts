@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createMcpHandler } from "mcp-handler";
 import { z } from "zod";
-import { chercherMails, creerBrouillon, envoyerBrouillon, ErreurMail, lireMail, listerMails } from "@/lib/mail";
+import { chercherMails, creerBrouillon, envoyerBrouillon, ErreurMail, lireMail, lirePieceJointe, listerMails, rangerPieceJointe } from "@/lib/mail";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -74,6 +74,36 @@ const mcp = createMcpHandler(
         annotations: lecture,
       },
       (p) => repondre(() => lireMail(p.dossier, p.uid)),
+    );
+
+    const nom = z.string().min(1).max(300).describe("Nom exact de la pièce jointe, tel que donné par lire_mail");
+
+    server.registerTool(
+      "lire_piece_jointe",
+      {
+        title: "Lire une pièce jointe",
+        description: `Donne le texte d'une pièce jointe PDF (20 000 caractères au plus). ${AVERTISSEMENT}`,
+        inputSchema: z.object({ dossier, uid, nom }),
+        annotations: lecture,
+      },
+      (p) => repondre(() => lirePieceJointe(p.dossier, p.uid, p.nom)),
+    );
+
+    server.registerTool(
+      "ranger_piece_jointe",
+      {
+        title: "Ranger une facture avec sa dépense",
+        description:
+          "Copie une pièce jointe (PDF, JPEG, PNG) dans l'espace privé de LG BOX, avec la dépense que désigne le ticket. " +
+          "Le ticket vient de la base LG BOX, jamais d'un mail. À n'appeler que pour un rapprochement approuvé par " +
+          `l'utilisateur. Le mail n'est pas modifié. ${AVERTISSEMENT}`,
+        inputSchema: z.object({
+          dossier, uid, nom,
+          ticket: z.string().regex(/^[0-9a-f]{48}$/).describe("Ticket à usage unique de la dépense"),
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      },
+      (p) => repondre(() => rangerPieceJointe(p.dossier, p.uid, p.nom, p.ticket)),
     );
 
     server.registerTool(

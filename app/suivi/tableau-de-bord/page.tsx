@@ -2,7 +2,8 @@ import Link from "next/link";
 import { ChevronRight, Search } from "lucide-react";
 
 import { formatDate } from "@/lib/format";
-import { separeOperations } from "@/lib/suivi/banque";
+import { MOIS_DE_RESERVE, separeOperations, tresorerie } from "@/lib/suivi/banque";
+import { chargesDuMois } from "@/lib/suivi/charges";
 import { compteDisponibilite } from "@/lib/suivi/disponibilite";
 import { labelPeriode, periodeCourante, shiftPeriode } from "@/lib/suivi/period";
 import {
@@ -10,6 +11,7 @@ import {
   estModeDemo,
   etatBanque,
   listeBox,
+  listeCharges,
   loyersDuMois,
   operationsATraiter,
   planParBatiment,
@@ -32,7 +34,7 @@ type Action = { nb: number; titre: string; detail: string; href: string; urgent?
  */
 export default async function AccueilPage() {
   const periode = periodeCourante();
-  const [loyers, stats, plan, groupes, candidats, operations, banque] = await Promise.all([
+  const [loyers, stats, plan, groupes, candidats, operations, banque, charges] = await Promise.all([
     loyersDuMois(),
     statsTableauDeBord(periode),
     planParBatiment(),
@@ -40,6 +42,7 @@ export default async function AccueilPage() {
     candidatsAffectation(),
     operationsATraiter(),
     etatBanque(),
+    listeCharges(),
   ]);
 
   const { aTraiter } = separeOperations(operations, periode);
@@ -68,6 +71,12 @@ export default async function AccueilPage() {
       detail: entree ? `${entree.batiment}, box ${entree.numero}, le ${formatDate(entree.aVenir!.date_debut)}` : "",
     },
   ].filter((a) => a.nb > 0);
+
+  const echeance = chargesDuMois(charges, periode)
+    .filter((c) => /^cr[ée]dit/i.test(c.libelle))
+    .reduce((t, c) => t + c.montant_eur, 0);
+  const reserve = tresorerie(banque, echeance, stats.chargesRetenues);
+  const reserveFaible = reserve !== null && reserve.mois < MOIS_DE_RESERVE;
 
   const part = loyers.attendu > 0 ? Math.min(100, (loyers.percu / loyers.attendu) * 100) : 0;
   const lue = banque?.derniere_synchro
@@ -176,6 +185,25 @@ export default async function AccueilPage() {
             )}
           </Link>
         </section>
+
+        {reserve && (
+          <section className="space-y-2">
+            <h2 className="t-titre">Trésorerie</h2>
+            <Link href="/suivi/banque" className="suivi-tap suivi-carte block space-y-1 p-4 active:bg-secondary">
+              <span
+                className="t-nombre block text-xl font-bold tracking-[-0.01em]"
+                style={reserveFaible ? { color: "var(--suivi-orange)" } : undefined}
+              >
+                {euros(reserve.apresPret)}
+              </span>
+              <span className="t-aide block">
+                En fin de mois, échéance du prêt déduite. Soit{" "}
+                {Math.max(0, reserve.mois).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} mois de charges
+                {reserveFaible ? ", en dessous des deux mois conseillés." : "."}
+              </span>
+            </Link>
+          </section>
+        )}
       </div>
     </div>
   );
