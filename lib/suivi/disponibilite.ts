@@ -17,26 +17,37 @@ export type EtatBox =
   /** Aucun contrat rattaché, mais rien ne dit que le box soit vide. */
   | "occupant_inconnu"
   /** Confirmé disponible à la location. */
-  | "libre";
+  | "libre"
+  /** Gardé par l'exploitant : ni loué, ni à louer, ni à attribuer. */
+  | "perso";
 
 export const LIBELLE_ETAT_BOX: Record<EtatBox, string> = {
   loue: "Loué",
   reserve: "Réservé",
-  occupant_inconnu: "Locataire à identifier",
+  occupant_inconnu: "À identifier",
   libre: "Libre",
+  perso: "À votre usage",
 };
 
 /**
- * Le vert reste au loué : c'est le repère du plan depuis le début, et le
- * changer ferait relire un dessin qu'on connaît par cœur. Le bleu marque ce
- * qui est loué sans qu'on sache à qui, le rouge ce qui est vide — la seule
- * chose qu'on cherche des yeux quand on veut savoir ce qui reste à louer.
+ * Le plein sarcelle dit « loué ». Ce qui demande un geste s'en détache : le
+ * blanc à bord tireté attend un nom, le rouge clair est à louer.
  */
 export const COULEUR_ETAT_BOX: Record<EtatBox, string> = {
-  loue: "var(--suivi-vert)",
+  loue: "var(--primary)",
   reserve: "var(--suivi-violet)",
-  occupant_inconnu: "var(--suivi-bleu)",
+  occupant_inconnu: "var(--suivi-orange)",
   libre: "var(--suivi-rouge)",
+  perso: "var(--suivi-gris)",
+};
+
+/** Couleur du numéro écrit dans la case, lisible sur son remplissage. */
+export const ENCRE_ETAT_BOX: Record<EtatBox, string> = {
+  loue: "#ffffff",
+  reserve: "#43298a",
+  occupant_inconnu: "#93360f",
+  libre: "#7d2410",
+  perso: "var(--foreground)",
 };
 
 /**
@@ -45,10 +56,11 @@ export const COULEUR_ETAT_BOX: Record<EtatBox, string> = {
  * sans que son numéro devienne illisible.
  */
 export const FOND_ETAT_BOX: Record<EtatBox, string> = {
-  loue: "var(--suivi-vert)",
-  reserve: "var(--suivi-violet)",
-  occupant_inconnu: "var(--suivi-bleu)",
+  loue: "var(--primary)",
+  reserve: "#e4ddf6",
+  occupant_inconnu: "#ffffff",
   libre: "var(--suivi-rouge-clair)",
+  perso: "#c5cfd0",
 };
 
 /**
@@ -67,7 +79,13 @@ export const FOND_ETAT_BOX: Record<EtatBox, string> = {
  * au box. Un box déclaré vide et payé jusqu'à l'échéance reste pointé, encaissé
  * et compté dans les totaux du mois.
  */
-export function etatBox(box: { occupe: boolean; libre: boolean; reserve?: boolean }): EtatBox {
+export function etatBox(box: {
+  occupe: boolean;
+  libre: boolean;
+  reserve?: boolean;
+  perso?: boolean;
+}): EtatBox {
+  if (box.perso && !box.occupe) return "perso";
   // La réservation passe avant tout le reste : une case vide ce mois-ci mais
   // promise au 1er du mois prochain ne doit être proposée à personne. C'est
   // la seule information que le rouge ferait perdre, et la plus coûteuse.
@@ -90,24 +108,27 @@ export type ComptesDisponibilite = {
   reserves: number;
   occupantInconnu: number;
   libres: number;
+  perso: number;
   total: number;
   /** Part réellement occupée, « occupant inconnu » et réservés compris. */
   tauxOccupation: number;
 };
 
 export function compteDisponibilite(
-  boxes: Array<{ occupe: boolean; libre: boolean; reserve?: boolean }>
+  boxes: Array<{ occupe: boolean; libre: boolean; reserve?: boolean; perso?: boolean }>
 ): ComptesDisponibilite {
   let loues = 0;
   let reserves = 0;
   let occupantInconnu = 0;
   let libres = 0;
+  let perso = 0;
 
   for (const box of boxes) {
     const etat = etatBox(box);
     if (etat === "loue") loues += 1;
     else if (etat === "reserve") reserves += 1;
     else if (etat === "libre") libres += 1;
+    else if (etat === "perso") perso += 1;
     else occupantInconnu += 1;
   }
 
@@ -117,6 +138,7 @@ export function compteDisponibilite(
     reserves,
     occupantInconnu,
     libres,
+    perso,
     total,
     tauxOccupation: total === 0 ? 0 : Math.round(((total - libres) / total) * 100),
   };

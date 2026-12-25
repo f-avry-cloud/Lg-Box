@@ -1,10 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { LayoutGrid, Map, Pencil, Plus, Search } from "lucide-react";
 
 import { FeuilleBox } from "@/components/suivi/feuille-box";
 import { PlanInteractif, type GroupePlanVue } from "@/components/suivi/plan-interactif";
+import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
 import { couleurPastille } from "@/lib/suivi/totals";
 import {
@@ -30,6 +32,7 @@ function etatDeLaLigne(box: BoxListe) {
     occupe: box.statut === "loue",
     libre: box.libre,
     reserve: box.aVenir !== null,
+    perso: box.perso,
   });
 }
 
@@ -64,10 +67,12 @@ export function ListeBox({
   const [recherche, setRecherche] = useState("");
   const [boxEnEdition, setBoxEnEdition] = useState<BoxListe | null>(null);
   const [creation, setCreation] = useState(false);
-  const [vue, setVue] = useState<"liste" | "plan">("liste");
+  const [vue, setVue] = useState<"liste" | "plan">("plan");
+  const [boxChoisi, setBoxChoisi] = useState<string | null>(null);
 
   // Le plan renvoie un identifiant de box ; l'édition attend la ligne complète.
   const tousLesBox = useMemo(() => groupes.flatMap((g) => g.box), [groupes]);
+  const choisi = tousLesBox.find((b) => b.id === boxChoisi) ?? null;
   // Locataires encore sans box : le travail de rapprochement qui reste.
   const enAttente = candidats.filter((c) => c.contrat_libre !== null).length;
 
@@ -100,7 +105,7 @@ export function ListeBox({
     <div className="mx-auto max-w-2xl">
       <header className="suivi-safe-top sticky top-0 z-30 border-b border-border bg-background/95 px-3 pb-2 pt-2 backdrop-blur">
         <div className="flex items-baseline justify-between gap-2 px-1">
-          <h1 className="t-titre">Box</h1>
+          <h1 className="t-page">Box</h1>
           <span className="text-sm tabular-nums text-[var(--suivi-gris)]">
             {recherche ? `${affiche} / ${total}` : `${total} box`}
           </span>
@@ -109,8 +114,8 @@ export function ListeBox({
         <div className="mt-2 flex gap-2">
           <div className="flex shrink-0 gap-1 rounded-full bg-secondary p-1">
             {([
-              { cle: "liste" as const, libelle: "Liste", icone: LayoutGrid },
               { cle: "plan" as const, libelle: "Plan", icone: Map },
+              { cle: "liste" as const, libelle: "Liste", icone: LayoutGrid },
             ]).map(({ cle, libelle, icone: Icone }) => (
               <button
                 key={cle}
@@ -184,10 +189,13 @@ export function ListeBox({
       {vue === "plan" ? (
         <PlanInteractif
           groupes={plan}
-          onOuvrirBox={(boxId) => {
-            const box = tousLesBox.find((b) => b.id === boxId);
-            if (box && modifiable) setBoxEnEdition(box);
-          }}
+          boxChoisi={boxChoisi}
+          onChoisirBox={setBoxChoisi}
+          fiche={
+            choisi && (
+              <FicheSousPlan box={choisi} modifiable={modifiable} onModifier={() => setBoxEnEdition(choisi)} />
+            )
+          }
         />
       ) : (
       <div className="suivi-scroll-simple">
@@ -196,7 +204,7 @@ export function ListeBox({
             <h2
               className={cn(
                 "sticky z-20 flex items-baseline justify-between border-y border-border bg-secondary px-4 py-1.5 text-sm font-bold",
-                "top-[calc(env(safe-area-inset-top,0px)+5.25rem)]",
+                "top-[calc(env(safe-area-inset-top,0px)+9.25rem)]",
                 estBatimentATraiter(groupe.batiment) && "text-[var(--suivi-orange)]"
               )}
             >
@@ -294,6 +302,59 @@ export function ListeBox({
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** Le box touché sur le plan : qui, combien, et l'action qui suit. */
+function FicheSousPlan({
+  box,
+  modifiable,
+  onModifier,
+}: {
+  box: BoxListe;
+  modifiable: boolean;
+  onModifier: () => void;
+}) {
+  const etat = etatDeLaLigne(box);
+  const loyer = box.detail?.loyer_mensuel_eur ?? box.aVenir?.loyer_mensuel_eur ?? box.tarif_indicatif_eur;
+  const reglement = box.detail?.reglement?.statut;
+  const locataireId = box.detail?.locataire_id ?? box.aVenir?.locataire_id;
+  const suite: Record<typeof etat, string> = {
+    loue: reglement === "paye" ? "Loyer du mois payé." : reglement === "partiel" ? "Loyer du mois payé en partie." : "Loyer du mois non reçu.",
+    reserve: "Réservé, aucun loyer avant l'entrée.",
+    occupant_inconnu: "Occupé, mais le locataire n'est pas indiqué.",
+    libre: "Disponible à la location.",
+    perso: "Non compté dans les box à louer.",
+  };
+
+  return (
+    <div className="suivi-carte space-y-3 p-4" aria-live="polite">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-xl font-bold leading-snug">
+            {box.batiment}, {/^\d/.test(box.numero) ? `box ${box.numero}` : box.numero}
+          </h2>
+          <p className="t-corps text-[var(--suivi-gris)]">{sousTitre(box)}</p>
+        </div>
+        <p className="t-nombre shrink-0 pt-0.5 text-right text-[1.0625rem] font-semibold">
+          {loyer != null && `${loyer} €`}
+          {box.surface_m2 != null && (
+            <span className="t-aide block font-normal">{Number(box.surface_m2.toFixed(2)).toLocaleString("fr-FR")} m²</span>
+          )}
+        </p>
+      </div>
+      <p className="t-aide">{suite[etat]}</p>
+      <div className="flex gap-2">
+        {locataireId && (
+          <Button asChild className="h-12 flex-1 text-base">
+            <Link href={`/suivi/locataire/${locataireId}`}>Fiche locataire</Link>
+          </Button>
+        )}
+        <Button variant={locataireId ? "outline" : "default"} className="h-12 flex-1 text-base" disabled={!modifiable} onClick={onModifier}>
+          {etat === "occupant_inconnu" ? "Attribuer ce box" : etat === "libre" ? "Louer ce box" : "Modifier"}
+        </Button>
+      </div>
     </div>
   );
 }

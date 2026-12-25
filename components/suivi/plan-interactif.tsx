@@ -12,13 +12,13 @@ import {
   estPlace,
   etiquette,
   niveauDominant,
-  statsBatiment,
   taillePolice,
   ZOOM_MIN,
   type BoxPlan,
 } from "@/lib/suivi/plan";
 import {
   COULEUR_ETAT_BOX,
+  ENCRE_ETAT_BOX,
   FOND_ETAT_BOX,
   LIBELLE_ETAT_BOX,
   compteDisponibilite,
@@ -41,10 +41,15 @@ export type GroupePlanVue = { batiment: string; boxes: BoxPlan[] };
  */
 export function PlanInteractif({
   groupes,
-  onOuvrirBox,
+  onChoisirBox,
+  boxChoisi,
+  fiche,
 }: {
   groupes: GroupePlanVue[];
-  onOuvrirBox: (boxId: string) => void;
+  onChoisirBox: (boxId: string | null) => void;
+  boxChoisi: string | null;
+  /** Fiche du box choisi, affichée sous le plan. */
+  fiche: React.ReactNode;
 }) {
   const [batimentActif, setBatimentActif] = useState(groupes[0]?.batiment ?? "");
   const [zoom, setZoom] = useState(ZOOM_MIN);
@@ -73,7 +78,6 @@ export function PlanInteractif({
   const cadre = useMemo(() => calculeCadre(boxes), [boxes]);
   // Les murs relevés du bâtiment, partagés avec le plan du back-office.
   const niveau = useMemo(() => niveauDominant(boxes), [boxes]);
-  const stats = useMemo(() => statsBatiment(boxes), [boxes]);
   const comptes = useMemo(() => compteDisponibilite(boxes), [boxes]);
 
   const reinitialise = () => {
@@ -86,6 +90,7 @@ export function PlanInteractif({
     // Le cadrage d'un bâtiment n'a aucun sens pour le suivant : on repart
     // toujours de la vue d'ensemble.
     reinitialise();
+    onChoisirBox(null);
     vibre(8);
   };
 
@@ -155,7 +160,7 @@ export function PlanInteractif({
     // Un glissement ne doit pas ouvrir la fiche du box qu'on a effleuré.
     if (geste.current?.deplace) return;
     vibre();
-    onOuvrirBox(box.id);
+    onChoisirBox(box.id);
   };
 
   if (!groupe) {
@@ -169,13 +174,15 @@ export function PlanInteractif({
   return (
     <div className="suivi-scroll-simple">
       {/* Sélecteur de bâtiment : la navigation principale du plan. */}
-      <div className="flex gap-2 overflow-x-auto px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div
+        className={cn(
+          "grid gap-1.5 px-4 py-3",
+          groupes.length <= 6 ? "grid-flow-col auto-cols-fr" : "grid-cols-4"
+        )}
+      >
         {groupes.map((g) => {
           const actif = g.batiment === groupe.batiment;
-          // Même définition que la légende : un box dont l'occupant reste à
-          // identifier compte comme occupé. Annoncer « 9/15 » quand six box
-          // sont pris mais pas encore rapprochés donnerait un bâtiment à
-          // moitié vide, ce qu'il n'est pas.
+          // Box loués à un locataire identifié, sur le total du bâtiment.
           const s = compteDisponibilite(g.boxes);
           return (
             <button
@@ -184,20 +191,18 @@ export function PlanInteractif({
               onClick={() => changeBatiment(g.batiment)}
               aria-pressed={actif}
               className={cn(
-                "suivi-tap flex min-h-12 shrink-0 flex-col items-start justify-center rounded-xl border px-3 py-1",
-                actif
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-card text-foreground active:bg-secondary"
+                "suivi-tap flex min-h-13 flex-col items-center justify-center rounded-xl px-0.5",
+                actif ? "bg-primary text-primary-foreground" : "bg-card text-foreground active:bg-secondary"
               )}
             >
-              <span className="text-sm font-bold leading-tight">{g.batiment}</span>
+              <span className="whitespace-nowrap text-sm font-bold leading-tight">{g.batiment}</span>
               <span
                 className={cn(
                   "text-xs leading-tight tabular-nums",
-                  actif ? "text-primary-foreground/80" : "text-[var(--suivi-gris)]"
+                  actif ? "text-[#d5ecee]" : "text-[var(--suivi-gris)]"
                 )}
               >
-                {s.total - s.libres}/{s.total} occupés
+                {s.loues}/{s.total}
               </span>
             </button>
           );
@@ -211,11 +216,16 @@ export function PlanInteractif({
         onTouchMove={surMouvement}
         onTouchEnd={surFin}
         onTouchCancel={surFin}
-        className="suivi-tap relative mx-3 overflow-hidden suivi-carte"
-        // Hauteur bornée pour que la légende et le compte restent visibles
-        // sous le plan, au-dessus de la barre d'onglets — sur un iPhone 13,
-        // 58 dvh les repoussaient hors écran.
-        style={{ height: "min(46dvh, 24rem)", touchAction: "none" }}
+        className="suivi-tap relative mx-2 overflow-hidden rounded-[1.25rem] bg-card"
+        // Le cadre prend les proportions du bâtiment, sans dépasser la moitié
+        // de l'écran : la fiche du box choisi doit tenir dessous.
+        style={{
+          aspectRatio: `${cadre.largeur} / ${cadre.hauteur}`,
+          maxHeight: "50dvh",
+          width: "calc(100% - 1rem)",
+          // Au repos, la page doit pouvoir défiler sous le doigt.
+          touchAction: zoom > ZOOM_MIN ? "none" : "pan-y",
+        }}
       >
         {places.length === 0 ? (
           <p className="flex h-full items-center justify-center px-6 text-center t-corps text-[var(--suivi-gris)]">
@@ -230,8 +240,8 @@ export function PlanInteractif({
               transformOrigin: "center",
               transition: enGeste ? "none" : "transform 180ms ease-out",
             }}
-            role="img"
-            aria-label={`Plan de ${groupe.batiment} — ${comptes.total - comptes.libres} box occupés sur ${comptes.total}`}
+            role="group"
+            aria-label={`Plan de ${groupe.batiment}`}
           >
             {/*
               Fond de plan : murs, sols et portes relevés. Le même composant
@@ -244,12 +254,15 @@ export function PlanInteractif({
               const police = taillePolice(box.largeur, box.profondeur);
               const centreX = box.x + box.largeur / 2;
               const centreY = box.y + box.profondeur / 2;
-              const actif = boxTouche === box.id;
+              const actif = boxTouche === box.id || boxChoisi === box.id;
               const etat = etatBox(box);
 
               return (
                 <g
                   key={box.id}
+                  role="button"
+                  aria-label={`Box ${box.numero}, ${LIBELLE_ETAT_BOX[etat].toLocaleLowerCase("fr")}`}
+                  aria-pressed={boxChoisi === box.id}
                   transform={
                     box.rotation ? `rotate(${box.rotation} ${centreX} ${centreY})` : undefined
                   }
@@ -259,10 +272,6 @@ export function PlanInteractif({
                   onClick={() => ouvre(box)}
                   style={{ cursor: "pointer" }}
                 >
-                  {/* Trois états, trois couleurs : vert loué, bleu loué sans
-                      locataire identifié, rouge clair vide. Le vide se remplit
-                      d'une teinte claire pour que son numéro reste lisible —
-                      c'est justement celui qu'on veut lire. */}
                   <rect
                     x={box.x}
                     y={box.y}
@@ -270,9 +279,9 @@ export function PlanInteractif({
                     height={box.profondeur}
                     rx={18}
                     fill={FOND_ETAT_BOX[etat]}
-                    fillOpacity={actif ? 1 : 0.9}
-                    stroke={COULEUR_ETAT_BOX[etat]}
-                    strokeWidth={actif ? 14 : 6}
+                    stroke={actif ? "var(--foreground)" : COULEUR_ETAT_BOX[etat]}
+                    strokeWidth={actif ? 22 : etat === "loue" || etat === "perso" ? 0 : 10}
+                    strokeDasharray={etat === "occupant_inconnu" && !actif ? "34 22" : undefined}
                   />
                   <text
                     x={centreX}
@@ -281,7 +290,7 @@ export function PlanInteractif({
                     dominantBaseline="central"
                     fontSize={police}
                     fontWeight={700}
-                    fill={etat === "libre" ? "var(--suivi-rouge)" : "#ffffff"}
+                    fill={ENCRE_ETAT_BOX[etat]}
                     style={{ pointerEvents: "none", userSelect: "none" }}
                   >
                     {etiquette(box.numero, box.largeur, box.profondeur)}
@@ -305,43 +314,41 @@ export function PlanInteractif({
         )}
       </div>
 
-      {/* Légende et chiffres du bâtiment affiché. Les états à zéro sont tus :
-          une légende qui annonce « 0 libres » occupe la place sans rien dire. */}
-      <div className="suivi-carte mx-3 mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2 text-sm">
+      {/* Légende. Les états à zéro sont tus. */}
+      <div className="grid grid-cols-2 gap-x-4 gap-y-2 px-4 pt-3 text-sm">
         {(
           [
             ["loue", comptes.loues],
             ["occupant_inconnu", comptes.occupantInconnu],
             ["reserve", comptes.reserves],
             ["libre", comptes.libres],
+            ["perso", comptes.perso],
           ] as const
         )
           .filter(([, n]) => n > 0)
           .map(([etat, n]) => (
-            <span key={etat} className="flex items-center gap-1.5">
+            <span key={etat} className="flex items-center gap-2">
               <span
-                className={cn("size-3 rounded", etat === "libre" && "border-2")}
-                style={
-                  etat === "libre"
-                    ? {
-                        backgroundColor: FOND_ETAT_BOX[etat],
-                        borderColor: COULEUR_ETAT_BOX[etat],
-                      }
-                    : { backgroundColor: COULEUR_ETAT_BOX[etat] }
-                }
+                className="size-4 shrink-0 rounded"
+                style={{
+                  backgroundColor: FOND_ETAT_BOX[etat],
+                  border:
+                    etat === "loue" || etat === "perso"
+                      ? undefined
+                      : `2px ${etat === "occupant_inconnu" ? "dashed" : "solid"} ${COULEUR_ETAT_BOX[etat]}`,
+                }}
                 aria-hidden
               />
               {n} {libelleAccorde(etat, n)}
             </span>
           ))}
-        <span className="ml-auto font-semibold tabular-nums">
-          {stats.surfaceConnue > 0 && `${Number(stats.surfaceConnue.toFixed(2))} m²`}
-        </span>
       </div>
 
-      <p className="px-4 pt-2 text-center t-meta">
-        Pincez pour zoomer, glissez pour déplacer, tapez un box pour l&apos;ouvrir.
-      </p>
+      <div className="px-4 pt-3">
+        {fiche ?? (
+          <p className="t-aide text-center">Touchez un box pour voir son locataire. Pincez pour agrandir.</p>
+        )}
+      </div>
 
       {/*
         Les box sans géométrie ne sont pas escamotés : ils existent, ils sont
@@ -358,21 +365,13 @@ export function PlanInteractif({
               <button
                 key={box.id}
                 type="button"
-                onClick={() => onOuvrirBox(box.id)}
+                onClick={() => onChoisirBox(box.id)}
                 className="suivi-tap flex min-h-12 min-w-16 flex-col items-center justify-center rounded-xl border px-2"
-                style={
-                  etatBox(box) === "libre"
-                    ? {
-                        borderColor: COULEUR_ETAT_BOX.libre,
-                        backgroundColor: FOND_ETAT_BOX.libre,
-                        color: "var(--suivi-rouge)",
-                      }
-                    : {
-                        borderColor: COULEUR_ETAT_BOX[etatBox(box)],
-                        backgroundColor: COULEUR_ETAT_BOX[etatBox(box)],
-                        color: "#ffffff",
-                      }
-                }
+                style={{
+                  borderColor: COULEUR_ETAT_BOX[etatBox(box)],
+                  backgroundColor: FOND_ETAT_BOX[etatBox(box)],
+                  color: ENCRE_ETAT_BOX[etatBox(box)],
+                }}
               >
                 <span className="text-sm font-bold">{box.numero}</span>
                 <span className="text-xs opacity-80">
@@ -387,12 +386,8 @@ export function PlanInteractif({
   );
 }
 
-/**
- * « 9 loués », « 6 locataires à identifier », « 1 libre ». Les libellés sont
- * au singulier dans `LIBELLE_ETAT_BOX` ; c'est ici qu'ils s'accordent.
- */
+/** « 9 loués », « 6 à identifier », « 1 libre ». */
 function libelleAccorde(etat: EtatBox, nombre: number): string {
   const libelle = LIBELLE_ETAT_BOX[etat].toLocaleLowerCase("fr");
-  if (nombre < 2) return libelle;
-  return etat === "occupant_inconnu" ? "locataires à identifier" : `${libelle}s`;
+  return nombre < 2 || etat === "occupant_inconnu" || etat === "perso" ? libelle : `${libelle}s`;
 }

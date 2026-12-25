@@ -147,6 +147,8 @@ export type BoxListe = {
    * depuis le locataire, jamais depuis la case.
    */
   aVenir: OccupantAVenir | null;
+  /** Gardé par l'exploitant : hors du parc à louer. */
+  perso?: boolean;
   /** Contrat qui occupe ce box — nécessaire pour l'en détacher. */
   contrat_id: string | null;
   /**

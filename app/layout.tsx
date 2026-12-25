@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, Instrument_Sans } from "next/font/google";
+import { Geist, Geist_Mono, Inter } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
 
@@ -14,10 +14,9 @@ const geistMono = Geist_Mono({
 });
 
 // Police de l'application mobile, et d'elle seule : le back-office garde
-// Geist. Instrument Sans est un peu plus étroite et plus tranchée, ce qui
-// tient mieux sur un écran de téléphone couvert de chiffres — et ses
-// chiffres tabulaires alignent les montants d'une ligne à l'autre.
-const instrumentSans = Instrument_Sans({
+// Geist. Inter a été dessinée pour l'écran, et ses chiffres tabulaires
+// alignent les montants d'une ligne à l'autre.
+const inter = Inter({
   variable: "--font-suivi",
   subsets: ["latin"],
   display: "swap",
@@ -36,7 +35,7 @@ export default function RootLayout({
   return (
     <html
       lang="fr"
-      className={`${geistSans.variable} ${geistMono.variable} ${instrumentSans.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} ${inter.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
         {children}

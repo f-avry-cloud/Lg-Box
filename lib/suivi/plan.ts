@@ -16,6 +16,8 @@ export type BoxPlan = {
   libre: boolean;
   /** Un bail commence après le mois affiché : la case est promise. */
   reserve: boolean;
+  /** Gardé par l'exploitant. */
+  perso?: boolean;
   locataire: string | null;
   contrat_id: string | null;
   /** Niveau du box, qui détermine le fond de plan (murs relevés). */
