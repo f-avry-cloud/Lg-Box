@@ -41,8 +41,9 @@ export async function genererFacture(f: Facture): Promise<Buffer> {
 
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
-  const normal = await doc.embedFont(await police("Carlito-Regular.ttf"), { subset: true });
-  const gras = await doc.embedFont(await police("Carlito-Bold.ttf"), { subset: true });
+  // Polices entières : la version réduite perd des lettres, et les ligatures en écartent.
+  const normal = await doc.embedFont(await police("Carlito-Regular.ttf"), { features: { liga: false } });
+  const gras = await doc.embedFont(await police("Carlito-Bold.ttf"), { features: { liga: false } });
   doc.setTitle(`Facture ${f.numero}`);
   doc.setAuthor("LG BOX");
   const page = doc.addPage([595.28, 841.89]);
