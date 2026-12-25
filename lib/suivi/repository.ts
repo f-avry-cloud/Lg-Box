@@ -9,6 +9,8 @@
 
 import { createClient } from "@/lib/supabase/server";
 import type { UnitFloor } from "@/types/database";
+import { POSITIONS_DEMO } from "@/lib/suivi/demo-plan";
+import type { ContratPayable, Depense, EtatBanque, OperationBanque } from "@/lib/suivi/banque";
 import {
   demoBoxAvecOccupant,
   demoCharges,
@@ -293,7 +295,7 @@ export async function listeBox(): Promise<GroupeBatiment[]> {
   const periode = periodeCourante();
 
   const [boxRes, contratsRes, reglementsRes] = await Promise.all([
-    supabase.from("sr_box").select("id, numero, batiment, surface_m2, tarif_indicatif_eur, unit_id, libre"),
+    supabase.from("sr_box").select("id, numero, batiment, surface_m2, tarif_indicatif_eur, unit_id, libre, usage_propre"),
     supabase
       .from("sr_contrats")
       .select(
@@ -387,6 +389,7 @@ export async function listeBox(): Promise<GroupeBatiment[]> {
           ? ("reserve" as const)
           : ("libre" as const),
       aVenir,
+      perso: b.usage_propre,
       libre: b.libre,
       tarif_indicatif_eur: b.tarif_indicatif_eur,
       locataire: occupant?.detail.nom ?? null,
@@ -835,7 +838,7 @@ export async function planParBatiment(): Promise<GroupePlan[]> {
   const supabase = await createClient();
 
   const [boxRes, geoRes, contratsRes] = await Promise.all([
-    supabase.from("sr_box").select("id, numero, batiment, surface_m2, tarif_indicatif_eur, unit_id, libre"),
+    supabase.from("sr_box").select("id, numero, batiment, surface_m2, tarif_indicatif_eur, unit_id, libre, usage_propre"),
     supabase
       .from("units")
       .select("id, floor, pos_x, pos_y, largeur_cm, profondeur_cm, rotation_deg"),
@@ -902,6 +905,7 @@ export async function planParBatiment(): Promise<GroupePlan[]> {
     return {
       libre: b.libre,
       reserve: reserves.has(b.id),
+      perso: b.usage_propre,
       id: b.id,
       numero: b.numero,
       batiment: b.batiment,
@@ -946,15 +950,12 @@ function regroupePlan(boxes: BoxPlan[]): GroupePlan[] {
     });
 }
 
-/**
- * En démo, aucune géométrie n'est disponible : on en fabrique une en grille
- * régulière, uniquement pour éprouver le rendu et les gestes. Les proportions
- * ne prétendent pas décrire le site réel.
- */
+/** En démo, les positions relevées du site, sinon une grille de repli. */
 function planDemo(): GroupePlan[] {
   const boxes: BoxPlan[] = demoBoxListe().map((b, index) => {
     const colonne = index % 5;
     const rangee = Math.floor(index / 5);
+    const geo = POSITIONS_DEMO.get(`${b.batiment}|${b.numero}`);
     return {
       libre: b.libre,
       // La démo n'a pas de bail futur : aucune case réservée à montrer.
@@ -966,11 +967,11 @@ function planDemo(): GroupePlan[] {
       occupe: b.locataire !== null,
       locataire: b.locataire,
       contrat_id: b.contrat_id,
-      floor: null,
-      x: colonne * 350,
-      y: rangee * 350,
-      largeur: 300,
-      profondeur: 300,
+      floor: geo?.floor ?? null,
+      x: geo?.x ?? colonne * 350,
+      y: geo?.y ?? rangee * 350,
+      largeur: geo?.largeur ?? 300,
+      profondeur: geo?.profondeur ?? 300,
       rotation: 0,
     };
   });
@@ -1482,4 +1483,117 @@ export async function listeCharges(): Promise<Charge[]> {
     // les additions concaténeraient au lieu d'additionner.
     montant_eur: Number(c.montant_eur),
   }));
+}
+
+
+// ---------------------------------------------------------------------------
+// Accueil : les loyers du mois en cours
+// ---------------------------------------------------------------------------
+
+export type LoyersDuMois = {
+  payes: number;
+  dus: number;
+  percu: number;
+  attendu: number;
+  nbRetards: number;
+  totalRetard: number;
+};
+
+/** Mêmes chiffres que le widget : les deux lisent la même fonction en base. */
+export async function loyersDuMois(): Promise<LoyersDuMois> {
+  if (estModeDemo()) {
+    const t = calculeTotaux(await lignesDuMois(periodeCourante()));
+    return { payes: t.regles, dus: t.total, percu: t.encaisse, attendu: t.encaisse + t.reste, nbRetards: 3, totalRetard: 420 };
+  }
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("sr_widget_donnees");
+  if (error) throw new Error(error.message);
+  const d = (data ?? {}) as Record<string, unknown>;
+  const n = (cle: string) => Number(d[cle]) || 0;
+  return {
+    payes: n("payes"), dus: n("dus"), percu: n("percu"), attendu: n("attendu"),
+    nbRetards: n("nbRetards"), totalRetard: n("totalRetard"),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Banque
+// ---------------------------------------------------------------------------
+
+/** État de la liaison. Null tant qu'elle n'existe pas. */
+export async function etatBanque(): Promise<EtatBanque | null> {
+  if (estModeDemo()) {
+    return { statut: "active", derniere_synchro: new Date().toISOString(), valide_jusqu: null };
+  }
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("sr_banque_etat");
+  if (error) throw new Error(error.message);
+  return (data as EtatBanque | null) ?? null;
+}
+
+/** Virements reçus qui attendent une décision, du plus récent au plus ancien. */
+export async function operationsATraiter(): Promise<OperationBanque[]> {
+  if (estModeDemo()) return demoOperations();
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("sr_operations")
+    .select("id, date_operation, montant, payeur, libelle, contrat_ids, periode, statut, motif")
+    .in("statut", ["propose", "a_verifier"])
+    .order("date_operation", { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((o) => ({ ...o, montant: Number(o.montant) })) as OperationBanque[];
+}
+
+export async function listeDepenses(): Promise<Depense[]> {
+  if (estModeDemo()) return demoDepenses();
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("sr_depenses")
+    .select("id, date_operation, montant, libelle, categorie, statut, justificatif_url")
+    .order("date_operation", { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((d) => ({ ...d, montant: Number(d.montant) }));
+}
+
+/** Tous les contrats en cours ou à venir, pour rattacher un virement. */
+export async function contratsPayables(): Promise<ContratPayable[]> {
+  if (estModeDemo()) {
+    return (await lignesDuMois(periodeCourante())).map((l) => ({
+      id: l.contrat_id, nom: l.nom, loyer: l.loyer_mensuel_eur,
+    }));
+  }
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("sr_contrats")
+    .select("id, loyer_mensuel_eur, date_fin, sr_locataires (nom)");
+  if (error) throw new Error(error.message);
+  type Joint = { id: string; loyer_mensuel_eur: number; date_fin: string | null; sr_locataires: { nom: string } | null };
+  // Un locataire sorti peut encore solder un arriéré : six mois de délai.
+  const limite = premierJour(shiftPeriode(periodeCourante(), -6));
+  return ((data ?? []) as unknown as Joint[])
+    .filter((c) => c.sr_locataires && (!c.date_fin || c.date_fin >= limite))
+    .map((c) => ({ id: c.id, nom: c.sr_locataires!.nom, loyer: c.loyer_mensuel_eur }))
+    .sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+}
+
+function demoOperations(): OperationBanque[] {
+  const periode = periodeCourante();
+  const base = { date_operation: `${periode}-04`, libelle: null, contrat_ids: [], periode };
+  return [
+    { ...base, id: "op1", montant: 120, payeur: "MME EXEMPLE CLAIRE", statut: "propose", motif: "Nom et montant exacts" },
+    { ...base, id: "op2", montant: 188.5, payeur: null, statut: "a_verifier", motif: "Payeur non reconnu" },
+  ];
+}
+
+function demoDepenses(): Depense[] {
+  const periode = periodeCourante();
+  const d = (id: string, jour: string, montant: number, libelle: string, categorie: string | null): Depense => ({
+    id, date_operation: `${periode}-${jour}`, montant, libelle, categorie, statut: "a_classer", justificatif_url: null,
+  });
+  return [
+    d("d1", "18", 29.9, "PRLV SEPA OPERATEUR EXEMPLE ECH/181226", "Internet et téléphone"),
+    d("d2", "09", 48.2, "FACTURE CARTE DU 081226 BRICO EXEMPLE CARTE 0000", null),
+    { ...d("d3", "05", 240, "PRLV SEPA ASSURANCE EXEMPLE ECH/051226", "Assurance"), statut: "classe", justificatif_url: "x" },
+    d("d4", "02", 5000, "ECHEANCE PRET 00000", "Crédit"),
+  ];
 }

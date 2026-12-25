@@ -24,6 +24,7 @@ async function autorise(): Promise<ActionResult | null> {
 function rafraichit(): void {
   revalidatePath("/suivi/charges");
   revalidatePath("/suivi/tableau-de-bord");
+  revalidatePath("/suivi/pilotage");
 }
 
 export type SaisieCharge = {

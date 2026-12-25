@@ -10,28 +10,45 @@
   /* Hauteurs des barres collantes, réutilisées pour les marges internes. */
   --suivi-header-h: 7.5rem;
   --suivi-totaux-h: 4.75rem;
-  --suivi-onglets-h: 3.5rem;
+  --suivi-onglets-h: 3.75rem;
+
+  /* Palette de l'app, distincte de celle du back-office : tous les composants
+     lisent ces jetons, les redéfinir ici suffit à les habiller. */
+  --background: #f2f6f6;
+  --foreground: #11292b;
+  --card-foreground: #11292b;
+  --primary: #0b6570;
+  --secondary: #e4ecec;
+  --secondary-foreground: #11292b;
+  --muted: #e4ecec;
+  --muted-foreground: #4b6466;
+  --accent: #d5ecee;
+  --accent-foreground: #084c54;
+  --border: #dce6e6;
+  --input: #b9cbcc;
+  --ring: #0b6570;
+  color: var(--foreground);
 
   /* Contrastes francs : l'app doit rester lisible en plein soleil. */
   --suivi-vert: #1f7a45;
-  --suivi-orange: #b5580d;
-  --suivi-gris: #6d6559;
+  --suivi-orange: #b4471a;
+  --suivi-gris: #4b6466;
   /* Bleu ardoise : l'attente, qui n'est ni une urgence (orange) ni un
      aboutissement (vert) et ne doit se confondre avec ni l'un ni l'autre. */
   --suivi-bleu: #3d5a80;
   /* Box vide mais déjà promis : ni à louer, ni occupé. Le violet se distingue
      du bleu à la volée sur un plan tenu à bout de bras. */
-  --suivi-violet: #6b4e9e;
+  --suivi-violet: #5b3fa8;
   /* Rouge du box vide. Deux valeurs pour un seul sens : la claire remplit la
      case sur le plan, où elle doit sauter aux yeux sans écraser son numéro ;
      la foncée sert au texte et aux contours, où la claire serait illisible
      sur le sable du fond. */
-  --suivi-rouge-clair: #f2b3a2;
+  --suivi-rouge-clair: #f6c3b1;
   --suivi-rouge: #a83a22;
   /* Gris plus clair, pour les mentions qui accompagnent sans réclamer. */
-  --suivi-gris-clair: #938a7c;
+  --suivi-gris-clair: #5d7577;
   /* Filet plus discret que --border, pour séparer sans encadrer. */
-  --suivi-trait: #ece6db;
+  --suivi-trait: #e4ecec;
 
   min-height: 100dvh;
   background: var(--background);
@@ -76,6 +93,21 @@
     font-weight: 600;
     letter-spacing: -0.02em;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* Titre d'écran, un seul par page. */
+  .t-page {
+    font-size: 1.5rem;
+    line-height: 1.25;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  /* Seconde ligne d'une rangée : lisible, mais en retrait. */
+  .t-aide {
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    color: var(--suivi-gris);
   }
 
   /* Titre d'écran et noms propres mis en avant. */
@@ -125,7 +157,6 @@
    */
   .suivi-carte {
     background: var(--card);
-    border: 1px solid var(--suivi-trait);
     border-radius: 1rem;
   }
 }
@@ -133,6 +164,11 @@
 /* Zones de sécurité : encoche en haut, barre d'accueil en bas. */
 .suivi-safe-top {
   padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* En-tête collant : garde un peu d'air même sans encoche, dans Safari. */
+header.suivi-safe-top {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 0.75rem);
 }
 
 .suivi-safe-bottom {

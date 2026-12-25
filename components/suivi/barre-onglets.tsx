@@ -2,24 +2,40 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CheckCircle2, Inbox, LayoutDashboard, PhoneCall, Users, Warehouse } from "lucide-react";
+import { House, Landmark, LayoutGrid, Menu, UserRound } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
 /**
- * Barre d'onglets collée en bas : sur un téléphone tenu d'une main, c'est la
- * seule zone atteignable au pouce sans changer de prise. Les écrans du
- * quotidien y sont à un tap, dans l'ordre où on les consulte.
+ * Cinq onglets, collés en bas : la seule zone atteignable au pouce sans
+ * changer de prise. Chaque écran de l'app appartient à un onglet et un seul,
+ * pour qu'on sache toujours d'où l'on vient.
  */
 const ONGLETS = [
-  { href: "/suivi/tableau-de-bord", libelle: "Tableau", icone: LayoutDashboard },
-  { href: "/suivi/box", libelle: "Box", icone: Warehouse },
-  { href: "/suivi", libelle: "Règlements", icone: CheckCircle2, exact: true },
-  { href: "/suivi/locataires", libelle: "Locataires", icone: Users },
-  { href: "/suivi/demandes", libelle: "Demandes", icone: Inbox },
-  // TEMPORAIRE — campagne de reprise du centre. Se retire avec l'écran
-  // /suivi/reprise une fois tous les locataires prévenus.
-  { href: "/suivi/reprise", libelle: "Reprise", icone: PhoneCall },
+  {
+    href: "/suivi/tableau-de-bord",
+    libelle: "Accueil",
+    icone: House,
+    // Les règlements du mois (/suivi) s'ouvrent depuis la carte d'accueil.
+    sous: ["/suivi/tableau-de-bord"],
+    exacts: ["/suivi"],
+  },
+  { href: "/suivi/box", libelle: "Box", icone: LayoutGrid, sous: ["/suivi/box"], exacts: [] },
+  {
+    href: "/suivi/locataires",
+    libelle: "Locataires",
+    icone: UserRound,
+    sous: ["/suivi/locataires", "/suivi/locataire/"],
+    exacts: [],
+  },
+  { href: "/suivi/banque", libelle: "Banque", icone: Landmark, sous: ["/suivi/banque"], exacts: [] },
+  {
+    href: "/suivi/plus",
+    libelle: "Plus",
+    icone: Menu,
+    sous: ["/suivi/plus", "/suivi/pilotage", "/suivi/charges", "/suivi/demandes", "/suivi/reprise"],
+    exacts: [],
+  },
 ];
 
 export function BarreOnglets() {
@@ -30,28 +46,21 @@ export function BarreOnglets() {
       aria-label="Navigation principale"
       className="suivi-safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card"
     >
-      <div className="mx-auto flex max-w-2xl">
-        {ONGLETS.map(({ href, libelle, icone: Icone, exact }) => {
-          // La fiche locataire vit sous /suivi/locataire/<id> : elle appartient
-          // à l'onglet Règlements, qui doit rester allumé pendant la
-          // consultation. La barre oblique finale n'est pas décorative — sans
-          // elle, /suivi/locataires (l'annuaire) allumerait Règlements aussi,
-          // et deux onglets s'éclaireraient en même temps.
-          const actif = exact
-            ? pathname === href || pathname.startsWith("/suivi/locataire/")
-            : pathname.startsWith(href);
-
+      <div className="mx-auto grid max-w-2xl grid-cols-5">
+        {ONGLETS.map(({ href, libelle, icone: Icone, sous, exacts }) => {
+          const actif =
+            (exacts as string[]).includes(pathname) || sous.some((s) => pathname.startsWith(s));
           return (
             <Link
               key={href}
               href={href}
               aria-current={actif ? "page" : undefined}
               className={cn(
-                "suivi-tap flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-[0.6875rem] font-medium",
-                actif ? "text-primary" : "text-[var(--suivi-gris)]"
+                "suivi-tap flex min-h-15 flex-col items-center justify-center gap-0.5 text-xs",
+                actif ? "font-semibold text-primary" : "font-medium text-[var(--suivi-gris)]"
               )}
             >
-              <Icone className={cn("size-5", actif && "fill-primary/10")} />
+              <Icone className="size-6" aria-hidden />
               {libelle}
             </Link>
           );

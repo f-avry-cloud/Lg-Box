@@ -329,6 +329,8 @@ export type SrBox = {
   created_at: string;
   /** Confirmé disponible à la location (migration 021). */
   libre: boolean;
+  /** Gardé par l'exploitant (migration 028). */
+  usage_propre: boolean;
 };
 
 export type SrContrat = {
@@ -408,6 +410,35 @@ export type SrCharge = {
   updated_at: string;
 };
 
+// Encaissements lus à la banque (migration 023).
+export type SrOperation = {
+  id: string;
+  ref_externe: string;
+  date_operation: string;
+  montant: number;
+  payeur: string | null;
+  libelle: string | null;
+  contrat_ids: string[];
+  periode: string;
+  statut: "propose" | "a_verifier" | "valide" | "ignore";
+  motif: string | null;
+  created_at: string;
+  valide_le: string | null;
+};
+
+// Dépenses lues à la banque (migration 025).
+export type SrDepense = {
+  id: string;
+  ref_externe: string;
+  date_operation: string;
+  montant: number;
+  libelle: string | null;
+  categorie: string | null;
+  statut: "a_classer" | "classe" | "ignore";
+  justificatif_url: string | null;
+  created_at: string;
+};
+
 type Table<Row, Insert = Partial<Row>, Update = Partial<Row>> = {
   Row: Row;
   Insert: Insert;
@@ -444,12 +475,20 @@ export type Database = {
       sr_envois_facture: Table<SrEnvoiFacture>;
       sr_reprise_contacts: Table<SrRepriseContact>;
       sr_charges: Table<SrCharge>;
+      sr_operations: Table<SrOperation>;
+      sr_depenses: Table<SrDepense>;
     };
     Views: Record<string, never>;
     Functions: {
       reset_tenant_data: { Args: Record<string, never>; Returns: void };
       reset_units_data: { Args: Record<string, never>; Returns: void };
       sr_taux_impaye: { Args: Record<string, never>; Returns: number };
+      sr_widget_donnees: { Args: Record<string, never>; Returns: unknown };
+      sr_banque_etat: { Args: Record<string, never>; Returns: unknown };
+      sr_valide_operation: {
+        Args: { p_operation: string; p_contrats: string[]; p_periode: string };
+        Returns: void;
+      };
     };
   };
 };

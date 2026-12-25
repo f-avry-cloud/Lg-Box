@@ -145,7 +145,7 @@ export function ListeCharges({
       <header className="suivi-safe-top sticky top-0 z-30 bg-[var(--background)]/90 px-5 pb-3 pt-4 backdrop-blur-md">
         <div className="flex items-center gap-2">
           <Link
-            href={`/suivi/tableau-de-bord?mois=${periode}`}
+            href={`/suivi/pilotage?mois=${periode}`}
             aria-label="Retour au tableau de bord"
             className="suivi-tap -ml-2 flex size-9 items-center justify-center rounded-full active:bg-secondary"
           >
