@@ -255,7 +255,9 @@ export type StatsTableauDeBord = {
   margeStructurelle: number;
   /** Loyers dus, abattement de prudence déduit. */
   caEncaissable: number;
-  /** Charges retenues pour le calcul : les saisies, ou le plancher prudentiel. */
+  /** Part des loyers dus restée impayée, entre 0 et 1, mesurée sur le carnet. */
+  tauxImpaye: number;
+  /** Charges retenues pour le calcul : celles saisies pour le mois. */
   chargesRetenues: number;
   /** Box qui peuvent se vider avant bascule en négatif. Null si indécidable. */
   boxAvantDeficit: number | null;
