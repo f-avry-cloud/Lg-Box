@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { genererFacture, message, nomFichier } from "@/lib/facture";
-import { envoyerDirect, type Issue } from "@/lib/mail";
+import { envoyerDirect, pieceJointe, type Issue } from "@/lib/mail";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -10,9 +11,18 @@ export const maxDuration = 60;
 const BASE = "https://hesuunwaputjlvyensfx.supabase.co/rest/v1/rpc/";
 const CLE_PUBLIQUE = "sb_publishable_t-2B3yASpkwk5u1drrjD-Q_jHAnl0G6";
 
+const Mois = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+
 const Contenu = z.object({
   numero: z.string().regex(/^LGBOX\/[A-Z]+\d{2,}$/),
-  periode: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  periode: Mois,
+  mois: z.array(Mois).min(1).max(12).optional(),
+  emission: z.string().min(1).optional(),
+  echeance: z.string().min(1).optional(),
+  fichier: z.string().regex(/^[\w-]+\.pdf$/).optional(),
+  objet: z.string().min(1).max(200).optional(),
+  // RIB repris d'un mail déjà envoyé ; l'empreinte garantit que c'est le bon.
+  rib: z.object({ uid: z.number().int().positive(), nom: z.string().min(1), sha256: z.string().length(64) }).optional(),
   essai: z.boolean(),
   client: z.object({ nom: z.string().min(1), lignes: z.array(z.string()).max(8) }),
   designation: z.string().min(1),
@@ -43,13 +53,17 @@ export async function POST(req: Request): Promise<Response> {
 
   let issue: Issue;
   try {
-    const f = Contenu.parse(pris);
+    const { rib: source, objet, ...f } = Contenu.parse(pris);
+    const rib = source && (await pieceJointe("Sent", source.uid, source.nom));
+    if (rib && createHash("sha256").update(rib).digest("hex") !== source?.sha256) throw new Error("RIB inattendu");
+    const mail = message(f.texte, f.periode);
     issue = await envoyerDirect(
       {
         messageId: `<facture-${f.numero.replace("/", "-")}@lg-box.fr>`,
         a: f.destinataires,
-        ...message(f.texte, f.periode),
-        piece: { nom: nomFichier(f), contenu: await genererFacture(f) },
+        objet: objet ?? mail.objet,
+        texte: mail.texte,
+        piece: { nom: nomFichier(f), contenu: await genererFacture({ ...f, rib }) },
       },
       f.essai,
     );
