@@ -170,7 +170,7 @@ const MAX_PIECE = 10 * 1024 * 1024;
 /** Seule destination possible d'une pièce jointe : le rangement de LG BOX. */
 const RANGEMENT = "https://hesuunwaputjlvyensfx.supabase.co/functions/v1/justificatif";
 
-async function pieceJointe(dossier: string, uid: number, nom: string) {
+export async function pieceJointe(dossier: string, uid: number, nom: string) {
   return avecImap((client) =>
     dansDossier(client, dossier, async () => {
       const { m, contenu } = await charger(client, uid);

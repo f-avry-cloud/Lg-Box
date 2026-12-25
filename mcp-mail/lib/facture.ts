@@ -10,6 +10,14 @@ export interface Facture {
   client: { nom: string; lignes: string[] };
   designation: string;
   montant: number;
+  /** Plusieurs mois sur une facture : AAAA-MM, chacun au montant indiqué. */
+  mois?: string[];
+  /** Dates en toutes lettres, si elles diffèrent du 1er et du dernier jour du mois. */
+  emission?: string;
+  echeance?: string;
+  fichier?: string;
+  /** PDF du RIB, ajouté à la suite de la facture. */
+  rib?: Buffer;
 }
 
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
@@ -29,15 +37,21 @@ export function dates(periode: string) {
   return { mois: `${nom} ${annee}`, nom, emission: `1er ${nom} ${annee}`, echeance: `${dernier} ${nom} ${annee}` };
 }
 
-export const nomFichier = (f: Facture) =>
-  `Facture_${f.numero.replace("/", "-")}_${dates(f.periode).mois.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(" ", "")}.pdf`;
+/** « de janvier », « d'avril ». */
+const de = (nom: string) => (/^[aeiouâéèêîôû]/.test(nom) ? `d’${nom}` : `de ${nom}`);
+
+export const nomFichier = (f: Omit<Facture, "rib">) =>
+  f.fichier ?? `Facture_${f.numero.replace("/", "-")}_${dates(f.periode).mois.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(" ", "")}.pdf`;
 
 const police = (nom: string) => readFile(join(process.cwd(), "polices", nom));
 
 export async function genererFacture(f: Facture): Promise<Buffer> {
   if (!(f.montant > 0)) throw new Error("Montant invalide");
-  const { mois, emission, echeance } = dates(f.periode);
-  const montant = `${f.montant.toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+,)/g, " ")} €`;
+  const { emission = dates(f.periode).emission, echeance = dates(f.periode).echeance } = f;
+  const euros = (n: number) => `${n.toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+,)/g, " ")} €`;
+  const mois = f.mois ?? [f.periode];
+  const montant = euros(f.montant);
+  const total = euros(f.montant * mois.length);
 
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
@@ -101,25 +115,30 @@ export async function genererFacture(f: Facture): Promise<Buffer> {
   ecrit("Total HT", 0, y - 15, 9, { p: gras, c: blanc, droite: D - 6 });
   const designation = coupe(f.designation, 10, 260);
   const hl = 28 + designation.length * 13;
-  designation.forEach((t, i) => ecrit(t, G + 6, y - 38 - i * 13, 10));
-  ecrit(`Période : mois de ${mois}`, G + 6, y - 40 - designation.length * 13, 9, { c: GRIS });
-  const milieu = y - 22 - hl / 2 - 3;
-  ecrit("1", 0, milieu, 10, { centre: (colonnes[1] + colonnes[2]) / 2 });
-  ecrit(montant, 0, milieu, 10, { droite: colonnes[3] - 6 });
-  ecrit(montant, 0, milieu, 10, { droite: D - 6 });
-  page.drawRectangle({ x: G, y: y - 22 - hl, width: D - G, height: 22 + hl, borderColor: NOIR, borderWidth: 0.75 });
+  const haut = y;
+  y -= 22;
+  for (const m of mois) {
+    designation.forEach((t, i) => ecrit(t, G + 6, y - 16 - i * 13, 10));
+    ecrit(`Période : mois ${de(dates(m).mois)}`, G + 6, y - 18 - designation.length * 13, 9, { c: GRIS });
+    const milieu = y - hl / 2 - 3;
+    ecrit("1", 0, milieu, 10, { centre: (colonnes[1] + colonnes[2]) / 2 });
+    ecrit(montant, 0, milieu, 10, { droite: colonnes[3] - 6 });
+    ecrit(montant, 0, milieu, 10, { droite: D - 6 });
+    page.drawRectangle({ x: G, y: y - hl, width: D - G, height: hl, borderColor: NOIR, borderWidth: 0.75 });
+    y -= hl;
+  }
   for (const x of colonnes.slice(1, 4)) {
-    page.drawLine({ start: { x, y }, end: { x, y: y - 22 - hl }, thickness: 0.75, color: NOIR });
+    page.drawLine({ start: { x, y: haut }, end: { x, y }, thickness: 0.75, color: NOIR });
   }
 
-  y -= hl + 46;
+  y -= 24;
   ecrit("Total HT", 0, y, 10, { droite: 428 });
-  ecrit(montant, 0, y, 10, { droite: D - 6 });
+  ecrit(total, 0, y, 10, { droite: D - 6 });
   ecrit("TVA", 0, y - 20, 10, { droite: 428 });
   ecrit("Non applicable", 0, y - 20, 10, { droite: D - 6 });
   page.drawRectangle({ x: 324, y: y - 50, width: D - 324, height: 23, color: FOND, borderColor: NOIR, borderWidth: 0.75 });
   ecrit("NET À PAYER", 0, y - 43, 11, { p: gras, droite: 428 });
-  ecrit(montant, 0, y - 43, 11, { p: gras, droite: D - 6 });
+  ecrit(total, 0, y - 43, 11, { p: gras, droite: D - 6 });
 
   y -= 88;
   ecrit("TVA non applicable — article 261 D 2° du code général des impôts (location de locaux nus).", G, y, 9, { p: gras });
@@ -135,18 +154,21 @@ export async function genererFacture(f: Facture): Promise<Buffer> {
   }
   y -= 28;
   ecrit("COORDONNÉES BANCAIRES", G, y, 9, { p: gras, c: GRIS });
-  ecrit("Titulaire : LG BOX — IBAN déjà communiqué", G, y - 14, 9);
+  ecrit(`Titulaire : LG BOX — ${f.rib ? "RIB joint en page 2" : "IBAN déjà communiqué"}`, G, y - 14, 9);
   ecrit("LG BOX — société par actions simplifiée au capital de 10 000 € — 31 rue de Kervignac 29100 Douarnenez — RCS Quimper 107 692 733", 0, 44, 7, { c: GRIS, centre: (G + D) / 2 });
 
+  if (f.rib) {
+    const rib = await PDFDocument.load(f.rib);
+    for (const p of await doc.copyPages(rib, rib.getPageIndices())) doc.addPage(p);
+  }
   return Buffer.from(await doc.save());
 }
 
 /** Objet et texte du mail : {de_mois} devient « de janvier » ou « d'avril », {annee} l'année. */
 export function message(texte: string, periode: string) {
   const { nom } = dates(periode);
-  const de = /^[aeiouâéèêîôû]/.test(nom) ? `d'${nom}` : `de ${nom}`;
   return {
     objet: `Facture ${nom[0].toUpperCase()}${nom.slice(1)} LG BOX`,
-    texte: texte.replaceAll("{de_mois}", de).replaceAll("{annee}", periode.slice(0, 4)),
+    texte: texte.replaceAll("{de_mois}", de(nom).replace("’", "'")).replaceAll("{annee}", periode.slice(0, 4)),
   };
 }
