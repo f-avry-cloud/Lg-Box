@@ -140,3 +140,13 @@ export async function genererFacture(f: Facture): Promise<Buffer> {
 
   return Buffer.from(await doc.save());
 }
+
+/** Objet et texte du mail : {de_mois} devient « de janvier » ou « d'avril », {annee} l'année. */
+export function message(texte: string, periode: string) {
+  const { nom } = dates(periode);
+  const de = /^[aeiouâéèêîôû]/.test(nom) ? `d'${nom}` : `de ${nom}`;
+  return {
+    objet: `Facture ${nom[0].toUpperCase()}${nom.slice(1)} LG BOX`,
+    texte: texte.replaceAll("{de_mois}", de).replaceAll("{annee}", periode.slice(0, 4)),
+  };
+}
