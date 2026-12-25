@@ -39,8 +39,17 @@ export type Prudence = {
 /** Sans prudence : la marge brute, telle que les contrats la donnent. */
 export const PRUDENCE_NULLE: Prudence = { abattement: 0, chargesPlancher: 0 };
 
-/** La règle d'exploitation : 10 % d'abattement, 7 000 € de charges au moins. */
-export const PRUDENCE_EXPLOITATION: Prudence = { abattement: 0.1, chargesPlancher: 7000 };
+/**
+ * La règle d'exploitation : au plus près du réel. L'abattement est la part des
+ * loyers dus effectivement restée impayée (`sr_taux_impaye`), et les charges
+ * sont celles saisies, sans plancher.
+ *
+ * L'impôt sur les sociétés n'y figure pas : au point mort, le résultat de 2026
+ * et 2027 est absorbé par les frais d'acquisition. À revoir pour 2028.
+ */
+export function prudenceReelle(tauxImpaye: number): Prudence {
+  return { abattement: Math.min(1, Math.max(0, tauxImpaye)), chargesPlancher: 0 };
+}
 
 export type MargeMensuelle = {
   /** Loyers dus au mois, abattement déduit — ce qu'on s'attend à encaisser. */

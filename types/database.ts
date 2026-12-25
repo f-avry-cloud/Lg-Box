@@ -449,6 +449,7 @@ export type Database = {
     Functions: {
       reset_tenant_data: { Args: Record<string, never>; Returns: void };
       reset_units_data: { Args: Record<string, never>; Returns: void };
+      sr_taux_impaye: { Args: Record<string, never>; Returns: number };
     };
   };
 };

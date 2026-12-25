@@ -35,7 +35,7 @@ import { estPlace, type BoxPlan } from "@/lib/suivi/plan";
 import { BOX_REFERENCE_CSV } from "@/lib/suivi/box-reference";
 import { contratAVenir, contratDuPour, contratOccupeOuReserve } from "@/lib/suivi/contrat";
 import {
-  PRUDENCE_EXPLOITATION,
+  prudenceReelle,
   aRelouer,
   manqueAGagner,
   margeMensuelle,
@@ -520,13 +520,24 @@ export async function caDepuisJanvier(annee: number): Promise<number> {
   );
 }
 
+/** Part des loyers dus restée impayée, mesurée sur le carnet. */
+async function tauxImpaye(): Promise<number> {
+  if (estModeDemo()) return 0;
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("sr_taux_impaye");
+  if (error) throw new Error(error.message);
+  return Number(data) || 0;
+}
+
 export async function statsTableauDeBord(periode: string): Promise<StatsTableauDeBord> {
   const { annee } = parsePeriode(periode);
-  const [lignes, caAnnuel, charges] = await Promise.all([
+  const [lignes, caAnnuel, charges, taux] = await Promise.all([
     lignesDuMois(periode),
     caDepuisJanvier(annee),
     listeCharges(),
+    tauxImpaye(),
   ]);
+  const prudence = prudenceReelle(taux);
   const totaux = calculeTotaux(lignes);
   const facturation = resumeFacturation(lignes);
 
@@ -537,7 +548,7 @@ export async function statsTableauDeBord(periode: string): Promise<StatsTableauD
   const marge = margeMensuelle(
     lignes.map((l) => l.loyer_mensuel_eur),
     charge,
-    PRUDENCE_EXPLOITATION
+    prudence
   );
 
   const base: StatsTableauDeBord = {
@@ -550,6 +561,7 @@ export async function statsTableauDeBord(periode: string): Promise<StatsTableauD
     margeStructurelle: marge.marge,
     caEncaissable: marge.caEncaissable,
     chargesRetenues: marge.chargesRetenues,
+    tauxImpaye: taux,
     boxAvantDeficit: marge.boxAvantDeficit,
     trajectoire: { points: [], margeInitiale: null, margeFinale: null, departsConnus: 0, seuilAtteintLe: null, basculeLe: null },
     aRelouer: [],
@@ -652,7 +664,7 @@ export async function statsTableauDeBord(periode: string): Promise<StatsTableauD
         charges: totalCharges(chargesDuMois(charges, mois)),
       };
     }),
-    PRUDENCE_EXPLOITATION
+    prudence
   );
 
   const boxTotal = total.count ?? 0;

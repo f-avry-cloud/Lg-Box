@@ -16,7 +16,7 @@ import { Logo } from "@/components/suivi/logo";
 import { BoutonFacturation } from "@/components/suivi/bouton-facturation";
 import { aEnvoyer, resumeEnvoi } from "@/lib/suivi/mail";
 import { labelMoisCourt, labelPeriode, isPeriode, periodeCourante } from "@/lib/suivi/period";
-import { MARGE_VERTE, PRUDENCE_EXPLOITATION, couleurMarge } from "@/lib/suivi/pilotage";
+import { MARGE_VERTE, couleurMarge } from "@/lib/suivi/pilotage";
 import { cn } from "@/lib/utils";
 import {
   destinatairesFactures,
@@ -219,19 +219,9 @@ export default async function TableauDeBordPage({
                 de charges
               </p>
               <p className="t-meta opacity-70">
-                Hypothèses : {Math.round(PRUDENCE_EXPLOITATION.abattement * 100)} %
-                d&apos;abattement sur{" "}
-                <span className="t-nombre">
-                  {(stats.margeStructurelle + stats.chargesRetenues === 0
-                    ? 0
-                    : Math.round(stats.caEncaissable / (1 - PRUDENCE_EXPLOITATION.abattement))
-                  ).toLocaleString("fr-FR")}{" "}
-                  €
-                </span>{" "}
-                de loyers dus — retards, impayés, départs non annoncés.
-                {stats.chargesRetenues > stats.chargesDuMois
-                  ? ` Charges portées au plancher de ${PRUDENCE_EXPLOITATION.chargesPlancher.toLocaleString("fr-FR")} € (${stats.chargesDuMois.toLocaleString("fr-FR")} € saisis).`
-                  : ` Charges réelles, au-dessus du plancher de ${PRUDENCE_EXPLOITATION.chargesPlancher.toLocaleString("fr-FR")} €.`}
+                Base réelle : {(stats.tauxImpaye * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %
+                d&apos;impayés constatés sur les loyers dus, et les charges saisies
+                dans l&apos;application. Hors impôt sur les sociétés.
               </p>
             </>
           )}
