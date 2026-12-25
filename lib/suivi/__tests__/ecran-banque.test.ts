@@ -6,6 +6,7 @@ import {
   nomDepense,
   refusJustificatif,
   separeOperations,
+  tresorerie,
   type Depense,
   type OperationBanque,
 } from "@/lib/suivi/banque";
@@ -58,4 +59,22 @@ it("refuse un fichier trop lourd ou d'un autre type", () => {
   expect(refusJustificatif({ type: "image/jpeg", size: 1000 })).toBeNull();
   expect(refusJustificatif({ type: "text/html", size: 10 })).not.toBeNull();
   expect(refusJustificatif({ type: "application/pdf", size: 11 * 1024 * 1024 })).not.toBeNull();
+});
+
+describe("tresorerie", () => {
+  const etat = (prevu: number, pret_passe = false) => ({
+    statut: "active", derniere_synchro: null, valide_jusqu: null, pret_passe,
+    soldes: [{ type: "CLBD", montant: 20000, date: null }, { type: "OTHR", montant: prevu, date: null }],
+  });
+  it("retire l'échéance tant qu'elle n'est pas passée", () => {
+    expect(tresorerie(etat(19500), 5000, 7250)).toEqual({ apresPret: 14500, mois: 2 });
+    expect(tresorerie(etat(19500, true), 5000, 7250)?.apresPret).toBe(19500);
+  });
+  it("ne la retire pas deux fois si la banque l'a déjà comptée", () => {
+    expect(tresorerie(etat(14400), 5000, 7000)?.apresPret).toBe(14400);
+  });
+  it("ne devine rien sans solde", () => {
+    expect(tresorerie(null, 5000, 7000)).toBeNull();
+    expect(tresorerie({ ...etat(0), soldes: null }, 5000, 7000)).toBeNull();
+  });
 });

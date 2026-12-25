@@ -1,6 +1,7 @@
 import { ImapFlow, type FetchMessageObject, type MessageStructureObject } from "imapflow";
 import { simpleParser } from "mailparser";
 import nodemailer from "nodemailer";
+import { extractText, getDocumentProxy } from "unpdf";
 
 const HOTE = "ssl0.ovh.net";
 const MAX_TEXTE = 20_000;
@@ -163,6 +164,56 @@ export function lireMail(dossier: string, uid: number) {
       };
     }),
   );
+}
+
+const MAX_PIECE = 10 * 1024 * 1024;
+/** Seule destination possible d'une pièce jointe : le rangement de LG BOX. */
+const RANGEMENT = "https://hesuunwaputjlvyensfx.supabase.co/functions/v1/justificatif";
+
+async function pieceJointe(dossier: string, uid: number, nom: string) {
+  return avecImap((client) =>
+    dansDossier(client, dossier, async () => {
+      const { m, contenu } = await charger(client, uid);
+      if ((m.size ?? 0) > MAX_SOURCE) throw new ErreurMail("Mail trop lourd : ouvrir la pièce depuis la messagerie.");
+      const trouvees = contenu.attachments.filter((p) => p.filename === nom);
+      if (trouvees.length !== 1) {
+        const noms = contenu.attachments.map((p) => p.filename ?? "(sans nom)").join(", ");
+        throw new ErreurMail(`Pièce jointe introuvable ou en double. Pièces du mail : ${noms || "aucune"}`);
+      }
+      const { content } = trouvees[0];
+      if (content.length > MAX_PIECE) throw new ErreurMail("Pièce jointe de plus de 10 Mo.");
+      return content;
+    }),
+  );
+}
+
+export async function lirePieceJointe(dossier: string, uid: number, nom: string) {
+  const contenu = await pieceJointe(dossier, uid, nom);
+  if (contenu.subarray(0, 4).toString("latin1") !== "%PDF") {
+    throw new ErreurMail("Seul le texte des PDF peut être lu.");
+  }
+  const lu = await getDocumentProxy(new Uint8Array(contenu))
+    .then((pdf) => extractText(pdf, { mergePages: true }))
+    .catch(() => {
+      throw new ErreurMail("Ce PDF ne s'ouvre pas (protégé ou abîmé).");
+    });
+  return { nom, pages: lu.totalPages, tronque: lu.text.length > MAX_TEXTE, texte: lu.text.slice(0, MAX_TEXTE) };
+}
+
+/** Range une pièce avec la dépense que désigne le ticket, et nulle part ailleurs. */
+export async function rangerPieceJointe(dossier: string, uid: number, nom: string, ticket: string) {
+  const contenu = await pieceJointe(dossier, uid, nom);
+  const r = await fetch(RANGEMENT, {
+    method: "POST",
+    headers: { "x-ticket": ticket, "Content-Type": "application/octet-stream" },
+    body: new Uint8Array(contenu),
+    redirect: "error",
+    signal: AbortSignal.timeout(30_000),
+  }).catch(() => null);
+  if (!r) throw new ErreurMail("Le rangement ne répond pas. Vérifier la dépense avant de réessayer.");
+  const j = (await r.json().catch(() => ({}))) as { erreur?: string; taille?: number };
+  if (!r.ok) throw new ErreurMail(`Rangement refusé : ${j.erreur ?? r.status}`);
+  return { nom, range: true, taille: j.taille };
 }
 
 export interface Brouillon {
